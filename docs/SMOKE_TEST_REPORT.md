@@ -23,3 +23,6 @@
 
 ## 多种子调度补充验收
 Linux容器通过GitHub读取新脚本并手工复制：run_seed_queue.sh的Git blob SHA校验与提交一致（3216e77df90713227ee8a0e88af32fe6e55cc5cb），launch.sh及三个训练wrapper复制其非空非注释代码行。执行bash -n与模拟Python进程集成测试：三seed严格START/END串行、失败即停、继续策略及最终非零退出、ACDC/Polyp不传Top-N、边界seed与非法/重复seed、CUDA预检失败、TERM停止当前任务且不启动后续seed、单次启动保持后台，全部通过。新增tests/test_seed_queue.py为同类可复测测试（本容器执行的是手工探针，不是此新增文件本身）。未克隆完整仓库（DNS限制），未运行真实模型、数据、GPU或真实Conda环境。
+
+## 调度统一复查（本次）
+核心提交4b1a60b。Linux容器基于上轮复制的Shell执行代码重新应用本次修改，bash -n通过；tools/seed_queue_test.py手工复制后Git blob SHA与远程一致（f4ed4f80c7dcdbae1ddabfe4d146cd1dc9d60bd6），py_compile通过。模拟训练生成占位权重、config.json和Synapse manifest：Synapse/ACDC/Polyp两seed训练→测试严格串行、训练失败跳过测试、测试失败停止后续seed均通过；整组探针后段超时被终止，随后单独重测同卡锁拒绝（73）、异卡队列并行完成、显式权重纯测试、单次训练/测试立即返回均通过。未运行真实训练、真实权重加载、数据或GPU；测试脚本扩充用例用于服务器回归，未在此环境执行整份新测试文件。日志隔离Python修改为源码核查。互斥范围同一Linux用户、服务器、CASCADE队列和物理GPU编号，不约束独立手工任务。

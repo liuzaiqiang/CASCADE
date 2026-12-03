@@ -15,11 +15,21 @@ cd "$PROJECT_DIR"
 export DATA_ROOT="${DATA_ROOT:-$(realpath -m "$PROJECT_DIR/../../../../data")}"
 # PRETRAINED_ROOT为独立公共预训练目录；不是训练产物model_pth。模型内部默认从这里读取PVT或ViT权重。
 export PRETRAINED_ROOT="${PRETRAINED_ROOT:-$(realpath -m "$PROJECT_DIR/../../../../pretrained_pth")}"
-# 可用已激活环境，也可显式给出Conda安装目录和环境前缀；二者同时设置时才激活。
+# 服务器专属配置（可直接改下面两行；外部环境变量优先）。使用 - 而非 :- 保留显式空值。
+# CONDA_BASE 是已有Conda安装根目录，CONDA_ENV_PREFIX 是本项目环境绝对路径；不是环境名称字符串。
+# 两者都设为空则沿用已激活环境；仅一个为空则拒绝启动，防止误用base或其他模型的依赖。
+export CONDA_BASE="${CONDA_BASE-/home/mlf/anaconda3}"
+export CONDA_ENV_PREFIX="${CONDA_ENV_PREFIX-${CONDA_BASE:+$CONDA_BASE/envs/cascade}}"
+# 二者同时非空时自动激活；显式双空才使用当前环境。
 if [[ -n "${CONDA_BASE:-}" || -n "${CONDA_ENV_PREFIX:-}" ]]; then
   : "${CONDA_BASE:?set CONDA_BASE}" "${CONDA_ENV_PREFIX:?set CONDA_ENV_PREFIX}"
+  [[ -f "$CONDA_BASE/etc/profile.d/conda.sh" && -d "$CONDA_ENV_PREFIX" ]] || { echo "Invalid Conda paths: $CONDA_BASE / $CONDA_ENV_PREFIX" >&2; exit 2; }
+  # 某些旧Conda activate脚本依赖未定义变量，暂时禁用nounset，激活失败仍由errexit终止。
+  set +u
   source "$CONDA_BASE/etc/profile.d/conda.sh"
   conda activate "$CONDA_ENV_PREFIX"
+  set -u
+  [[ "${CONDA_PREFIX:-}" == "$CONDA_ENV_PREFIX" ]] || { echo "Conda activation prefix mismatch" >&2; exit 2; }
 fi
 # Python解释器可指向独立CASCADE环境；禁用用户site-packages以减少依赖串扰。
 export PYTHONNOUSERSITE=1
@@ -50,7 +60,14 @@ case "$FAMILY" in
     # 按作者协议使用18个训练病例与12个test_vol病例选best；不要求valid_vol。
     ENTRY=train_synapse.py
 # 任务专属参数通过数组追加，保证其真正传入对应argparse入口；测试必须提供指定权重，不能依据测试结果自动挑选候选权重。
-    ARGS=(--num_workers "$NUM_WORKERS" --top_n "${TOP_N:-3}")
+    SYNAPSE_TOPK_ENABLED="${SYNAPSE_TOPK_ENABLED:-1}"
+    SYNAPSE_TOPK_SIZE="${SYNAPSE_TOPK_SIZE:-${TOP_N:-6}}"
+    SYNAPSE_TOPK_DICE_THRESHOLD="${SYNAPSE_TOPK_DICE_THRESHOLD:-0.0}"
+    [[ "$SYNAPSE_TOPK_ENABLED" =~ ^[01]$ ]] || { echo "Invalid Top-N enable switch" >&2; exit 2; }
+    if [[ "$SYNAPSE_TOPK_ENABLED" == 1 ]]; then
+      [[ "$SYNAPSE_TOPK_SIZE" =~ ^[1-9][0-9]*$ ]] || { echo "Invalid Top-N size" >&2; exit 2; }
+    fi
+    ARGS=(--num_workers "$NUM_WORKERS" --synapse_topk_enabled "$SYNAPSE_TOPK_ENABLED" --synapse_topk_size "$SYNAPSE_TOPK_SIZE" --synapse_topk_dice_threshold "$SYNAPSE_TOPK_DICE_THRESHOLD")
     if [[ "${SMOKE_TEST:-0}" == 1 ]]; then
       ARGS+=(--smoke_test --max_train_batches "${MAX_TRAIN_BATCHES:-2}" --max_valid_cases "${MAX_VALID_CASES:-1}")
     fi
@@ -115,6 +132,7 @@ export RUN_ID
 printf 'LOG_FILE=%s\n' "$LOG_FILE"
 {
  printf 'RUN_ID=%s\nDATA_ROOT=%s\nPRETRAINED_ROOT=%s\nCUDA_VISIBLE_DEVICES=%s\n' "$RUN_ID" "$DATA_ROOT" "$PRETRAINED_ROOT" "$CUDA_VISIBLE_DEVICES"
+ printf 'CONDA_BASE=%s\nCONDA_ENV_PREFIX=%s\nCONDA_PREFIX=%s\nPYTHON_BIN=%s\n' "$CONDA_BASE" "$CONDA_ENV_PREFIX" "${CONDA_PREFIX:-}" "$(command -v "$PYTHON_BIN")"
  printf 'COMMAND:'; printf ' %q' "$PYTHON_BIN" -u "$ENTRY" "${COMMON[@]}" "${ARGS[@]}" "$@"; printf '\n'
 } >> "$LOG_FILE"
 # CUDA 预检不在后台执行：缺少 PyTorch/CUDA 时，立即显示错误并返回非零退出码。

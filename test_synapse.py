@@ -13,6 +13,7 @@ from tqdm import tqdm
 
 from utils.dataset_synapse import Synapse_dataset
 from utils.utils import test_single_volume
+from utils.synapse_metrics import summarize_volume_metrics
 
 from lib.networks import TransCASCADE, PVT_CASCADE
 from lib.cnn_vit_backbone import CONFIGS as CONFIGS_ViT_seg
@@ -58,6 +59,7 @@ else:
     # classes = ['spleen', 'right kidney', 'left kidney', 'gallbladder', 'pancreas', 'liver', 'stomach', 'aorta']
     classes = ['aorta', 'gallbladder', 'left kidney', 'right kidney', 'liver', 'pancreas', 'spleen', 'stomach']
 
+@torch.no_grad()
 def inference(args, model, test_save_path=None):
     db_test = args.Dataset(base_dir=args.volume_path, split=args.eval_split, list_dir=args.list_dir, nclass=args.num_classes)
     testloader = DataLoader(db_test, batch_size=1, shuffle=False, num_workers=1)
@@ -82,7 +84,8 @@ def inference(args, model, test_save_path=None):
             writer = csv.writer(stream)
             writer.writerow(['case', 'organ', 'dice', 'hd95_grid', 'iou', 'assd_grid'])
             writer.writerows(rows)
-    metric_list = np.nanmean(np.array(metric_list), axis=0)
+    metric_list, overall, valid_counts = summarize_volume_metrics(metric_list, args.num_classes)
+    logging.info('Valid per-class metric counts: %s', valid_counts.tolist())
     for i in range(1, args.num_classes):
         logging.info('Mean class (%d) %s mean_dice %f mean_hd95 %f, mean_jacard %f mean_asd %f' % (i, classes[i-1], metric_list[i-1][0], metric_list[i-1][1], metric_list[i-1][2], metric_list[i-1][3]))
     performance = np.mean(metric_list, axis=0)[0]

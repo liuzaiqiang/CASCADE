@@ -14,7 +14,7 @@ SMOKE_TEST=1 bash sh/start_train_synapse.sh
 # 仅当验收通过之后才执行：
 bash sh/start_train_synapse.sh
 # 最终测试：
-CHECKPOINT=/actual/run/best.pth SAVE_PNG=1 bash sh/start_test_synapse.sh
+CHECKPOINT=/actual/run/epoch_087_dice_81.2345_hd95_19.1234.pth SAVE_PNG=1 bash sh/start_test_synapse.sh
 DATASET_NAME=ColonDB bash sh/start_train_polyp.sh
 DATASET_NAME=ColonDB CHECKPOINT=/actual/run/PolypPVT-CASCADE.pth bash sh/start_test_polyp.sh
 bash sh/start_train_acdc.sh
@@ -51,3 +51,14 @@ bash sh/install_cascade.sh
 conda activate cascade
 ```
 默认后台安装，保留独立安装日志、PID、最终退出码、pip-freeze与conda-explicit。原作者明确要求Python 3.8、PyTorch 1.11.0、torchvision 0.12.0，requirements指定cu113。其他版本为兼容性选型，实际安装与模型运行尚未验证。默认不覆盖同名环境，不修改base或EMCAD。可用CONDA_BASE、CONDA_CHANNEL、PIP_INDEX、TORCH_INDEX、MMCV_WHEELS覆盖下载配置。Python 3.8已经停止官方维护，本环境仅供历史模型复现。
+
+## Synapse在线Top-N与只读评价
+参考EMCAD 49ad12e 的trainer.py、utils/synapse_candidate_selection.py。仅Synapse启用，ACDC/Polyp原流程不变。每轮训练后完整12例Dice，符合门槛且能入榜才重新完整12例计算Dice/HD95/IoU/ASSD。排序只看基础Dice，平分不挤掉已满榜单的旧候选。默认开启、N=6、阈值0%（不套用EMCAD的84.10%）。开启时仅保存Top-N文件；关闭时仅严格刷新best.pth，不再额外保存周期权重，与参考模式一致。历史CSV/JSONL保留已淘汰候选；manifest是当前榜单。HD95以网格单位记录，空表面未定义距离为nan，JSON为null，不伪造0。冒烟模式关闭Top-N。所有评价通过eval/no_grad与参数版本、梯度、buffer检查；未使用optimizer、未反向、未重载权重。评价集参与选权重，不是独立盲测。
+```bash
+SYNAPSE_TOPK_ENABLED=1 SYNAPSE_TOPK_SIZE=6 SYNAPSE_TOPK_DICE_THRESHOLD=0.0 bash sh/start_train_synapse.sh
+SYNAPSE_TOPK_ENABLED=0 bash sh/start_train_synapse.sh
+CONDA_BASE=/root/miniconda3 CONDA_ENV_PREFIX=/root/miniconda3/envs/cascade bash sh/start_train_synapse.sh
+# 已激活正确环境且希望跳过脚本激活时，两项必须显式设空：
+CONDA_BASE= CONDA_ENV_PREFIX= bash sh/start_train_synapse.sh
+```
+六个训练/测试入口顶部均提供可修改的Conda路径默认值（/home/mlf/anaconda3及其envs/cascade），launch.sh执行真正激活；外部变量优先。安装脚本仍用于创建新环境，不强制激活待创建环境。

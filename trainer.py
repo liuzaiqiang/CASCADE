@@ -18,25 +18,99 @@ from torchvision import transforms
 from utils.dataset_synapse import Synapse_dataset, RandomGenerator
 from utils.utils import one_hot_encoder
 from utils.utils import DiceLoss
-from utils.utils import val_single_volume
+from utils.utils import val_single_volume, test_single_volume
+from utils.read_only_evaluation import read_only_evaluation
+from utils.synapse_metrics import summarize_volume_metrics
+from utils.synapse_candidate_selection import (should_enter_topk, add_topk_entry, candidate_checkpoint_name)
+import csv
+import json
+from pathlib import Path
+
+def evaluation_loader(args):
+    dataset = Synapse_dataset(base_dir=args.volume_path, split="test_vol",
+                              list_dir=args.list_dir, nclass=args.num_classes)
+    if len(dataset) != 12:
+        raise ValueError("Expected 12 test_vol cases")
+    # 独立随机生成器避免DataLoader迭代消耗训练的全局torch随机序列。
+    generator = torch.Generator().manual_seed(args.seed)
+    return DataLoader(dataset, batch_size=1, shuffle=False, num_workers=1, generator=generator)
 
 def inference(args, model, best_performance):
-    db_test = Synapse_dataset(base_dir=args.volume_path, split="test_vol", list_dir=args.list_dir, nclass=args.num_classes)
-    testloader = DataLoader(db_test, batch_size=1, shuffle=False, num_workers=1)
-    logging.info("{} test_vol cases per epoch (author protocol; reused for checkpoint selection)".format(len(testloader)))
-    model.eval()
+    loader = evaluation_loader(args)
     metric_list = []
-    for i_batch, sampled_batch in tqdm(enumerate(testloader)):
-        h, w = sampled_batch["image"].size()[2:]
-        image, label, case_name = sampled_batch["image"], sampled_batch["label"], sampled_batch['case_name'][0]
-        metric_i = val_single_volume(image, label, model, classes=args.num_classes, patch_size=[args.img_size, args.img_size],
-                                      case=case_name, z_spacing=args.z_spacing)
-        metric_list.append(np.array(metric_i))
-        if args.max_valid_cases and len(metric_list) >= args.max_valid_cases:
-            break
+    with read_only_evaluation(model):
+        for sample in tqdm(loader):
+            result = val_single_volume(sample["image"], sample["label"], model,
+                                       classes=args.num_classes, patch_size=[args.img_size]*2,
+                                       case=sample["case_name"][0], z_spacing=args.z_spacing)
+            metric_list.append(np.asarray(result))
+            if args.smoke_test and args.max_valid_cases and len(metric_list) >= args.max_valid_cases:
+                break
+    if not args.smoke_test and len(metric_list) != 12:
+        raise RuntimeError("Incomplete Dice evaluation")
     performance = float(np.mean(metric_list))
-    logging.info('Author test_vol checkpoint selection: mean_dice : %f, best_dice : %f' % (performance, best_performance))
+    if not np.isfinite(performance):
+        raise FloatingPointError("Nonfinite selection Dice")
+    logging.info("SYNAPSE_DICE_READ_ONLY cases=%d dice=%.6f previous_best=%.6f state=UNCHANGED",
+                 len(metric_list), performance, best_performance)
     return performance
+
+def evaluate_full_metrics(args, model, epoch):
+    # 入榜候选专门重新完整推理12个病例；复用独立test_synapse同一个预测/指标函数。
+    # 此处没有optimizer对象、没有loss.backward、没有checkpoint重载，也不导出NIfTI/PNG。
+    if args.smoke_test:
+        raise RuntimeError("Smoke runs cannot produce formal Top-N candidates")
+    case_metrics, per_case = [], []
+    with read_only_evaluation(model):
+        for sample in tqdm(evaluation_loader(args), desc="Top-N full evaluation"):
+            case = sample["case_name"][0]
+            result = test_single_volume(sample["image"], sample["label"], model,
+                                        classes=args.num_classes, patch_size=[args.img_size]*2,
+                                        test_save_path=None, case=case, z_spacing=args.z_spacing)
+            values = np.asarray(result, dtype=np.float64)
+            case_metrics.append(values)
+            per_case.append({"case": case, "per_class": values.tolist()})
+            logging.info("SYNAPSE_TOPK_CASE epoch=%d case=%s metrics=%s", epoch, case, values.tolist())
+    if len(case_metrics) != 12:
+        raise RuntimeError("Incomplete full evaluation")
+    per_class, mean, count = summarize_volume_metrics(case_metrics, args.num_classes)
+    logging.info("SYNAPSE_FULL_READ_ONLY epoch=%d cases=12 dice=%.6f hd95=%.6f iou=%.6f assd=%.6f state=UNCHANGED",
+                 epoch, *mean)
+    return {"mean_dice": float(mean[0]), "mean_hd95": float(mean[1]),
+            "mean_iou": float(mean[2]), "mean_asd": float(mean[3]), "cases": 12,
+            "per_class": per_class.tolist(), "per_case": per_case,
+            "valid_metric_counts": count.tolist()}
+
+def json_safe(value):
+    # JSON标准没有NaN；保存为null，距离未定义的语义仍保留。
+    if isinstance(value, float) and not np.isfinite(value):
+        return None
+    if isinstance(value, dict):
+        return {key: json_safe(item) for key, item in value.items()}
+    if isinstance(value, list):
+        return [json_safe(item) for item in value]
+    return value
+
+def append_csv(path, row):
+    with path.open("a", newline="", encoding="utf-8") as stream:
+        writer = csv.DictWriter(stream, fieldnames=list(row))
+        if stream.tell() == 0:
+            writer.writeheader()
+        writer.writerow(row)
+
+def save_weights_atomic(model, path):
+    # 原子替换只用于本次新建实验目录内的目标文件；避免中断后留下半个pth。
+    core = model.module if isinstance(model, nn.DataParallel) else model
+    temporary = path.with_suffix(".pth.tmp")
+    torch.save(core.state_dict(), temporary)
+    os.replace(temporary, path)
+
+def write_board(path, board, args):
+    temporary = path.with_suffix(".json.tmp")
+    payload = {"selection_split": "test_vol", "size": args.synapse_topk_size,
+               "dice_threshold_percent": args.synapse_topk_dice_threshold, "entries": board}
+    temporary.write_text(json.dumps(json_safe(payload), ensure_ascii=False, indent=2, allow_nan=False), encoding="utf-8")
+    os.replace(temporary, path)
 
 def trainer_synapse(args, model, snapshot_path):
     logging.basicConfig(filename=snapshot_path + "/log.txt", level=logging.INFO,
@@ -72,6 +146,11 @@ def trainer_synapse(args, model, snapshot_path):
     logging.info("{} iterations per epoch. {} max iterations ".format(len(trainloader), max_iterations))
     best_performance = -1.0
     candidates = []
+    run_dir = Path(snapshot_path)
+    full_count = 0
+    basic_seconds = full_seconds = 0.0
+    if args.synapse_topk_enabled:
+        write_board(run_dir / 'synapse_topk_manifest.json', candidates, args)
     iterator = tqdm(range(max_epoch), ncols=70)
     for epoch_num in iterator:
         model.train()
@@ -131,41 +210,47 @@ def trainer_synapse(args, model, snapshot_path):
      
         
         logging.info('iteration %d, epoch %d : loss : %f, lr: %f' % (iter_num, epoch_num, loss.item(), lr_))
+        begin = time.monotonic()
         performance = inference(args, model, best_performance)
-        
-        save_interval = 50
+        elapsed = time.monotonic() - begin
+        basic_seconds += elapsed
+        epoch = epoch_num + 1
+        append_csv(run_dir / "synapse_epoch_dice.csv", {"epoch": epoch, "mean_dice": performance, "seconds": elapsed})
+        # 与EMCAD参考一致：关闭Top-N仅严格刷新best；开启时仅保留榜单候选，不额外保存best/周期权重。
+        if not args.synapse_topk_enabled:
+            if performance > best_performance:
+                save_weights_atomic(model, run_dir / "best.pth")
+                logging.info("Saved best.pth epoch=%d dice=%.6f", epoch, performance)
+        elif should_enter_topk(performance, candidates, args.synapse_topk_size,
+                               args.synapse_topk_dice_threshold):
+            begin = time.monotonic()
+            metrics = evaluate_full_metrics(args, model, epoch)
+            elapsed_full = time.monotonic() - begin
+            full_count += 1
+            full_seconds += elapsed_full
+            if not np.isclose(performance, metrics["mean_dice"], rtol=0, atol=1e-7):
+                raise RuntimeError("Dice-only and full evaluation disagree; refusing candidate")
+            filename = candidate_checkpoint_name(epoch, metrics["mean_dice"], metrics["mean_hd95"])
+            row = {"epoch": epoch, "rank_dice": performance, **metrics,
+                   "selection_split": "test_vol", "volume_path": str(args.volume_path),
+                   "list_dir": str(args.list_dir), "checkpoint": filename,
+                   "full_seconds": elapsed_full}
+            save_weights_atomic(model, run_dir / filename)
+            with (run_dir / "synapse_topk_history.jsonl").open("a", encoding="utf-8") as stream:
+                stream.write(json.dumps(json_safe(row), ensure_ascii=False, allow_nan=False) + "\n")
+            append_csv(run_dir / "synapse_topk_history.csv",
+                       {key: row[key] for key in ("epoch", "rank_dice", "mean_dice", "mean_hd95",
+                                                   "mean_iou", "mean_asd", "cases", "checkpoint", "full_seconds")})
+            candidates, evicted = add_topk_entry(candidates, row, args.synapse_topk_size)
+            write_board(run_dir / "synapse_topk_manifest.json", candidates, args)
+            for removed in evicted:
+                # 只删除本次运行内被动态榜单淘汰的候选文件，历史CSV/JSONL仍保留。
+                (run_dir / removed["checkpoint"]).unlink()
+                logging.info("Evicted Top-N checkpoint %s", removed["checkpoint"])
+            logging.info("Saved Top-N checkpoint %s board_size=%d", filename, len(candidates))
+        best_performance = max(best_performance, performance)
 
-        if not np.isfinite(performance):
-            raise FloatingPointError('Nonfinite validation Dice')
-        if(best_performance <= performance):
-            best_performance = performance
-            save_mode_path = os.path.join(snapshot_path, 'best.pth')
-            torch.save((model.module if isinstance(model, nn.DataParallel) else model).state_dict(), save_mode_path)
-            logging.info("save model to {}".format(save_mode_path))
-            
-        # Top-N依据作者协议的test_vol Dice（不是独立盲测），平分时保留更早轮次。
-        candidate = (float(performance), -epoch_num, os.path.join(snapshot_path, 'top_epoch_{:04d}.pth'.format(epoch_num)))
-        if len(candidates) < args.top_n or candidate[:2] > min(candidates)[:2]:
-            torch.save(model.state_dict(), candidate[2])
-            candidates.append(candidate)
-            candidates.sort(reverse=True)
-            if len(candidates) > args.top_n:
-                removed = candidates.pop()
-                os.remove(removed[2])  # only a candidate created in this new run
-        import json
-        with open(os.path.join(snapshot_path, 'topn.json'), 'w', encoding='utf-8') as stream:
-            json.dump([{'dice': x[0], 'epoch': -x[1], 'checkpoint': x[2]} for x in candidates], stream, indent=2)
-        if (epoch_num + 1) % save_interval == 0:
-            save_mode_path = os.path.join(snapshot_path, 'epoch_' + str(epoch_num) + '.pth')
-            torch.save((model.module if isinstance(model, nn.DataParallel) else model).state_dict(), save_mode_path)
-            logging.info("save model to {}".format(save_mode_path))
-
-        if epoch_num >= max_epoch - 1:
-            save_mode_path = os.path.join(snapshot_path, 'epoch_' + str(epoch_num) + '.pth')
-            torch.save((model.module if isinstance(model, nn.DataParallel) else model).state_dict(), save_mode_path)
-            logging.info("save model to {}".format(save_mode_path))
-            iterator.close()
-            break
-
+    logging.info("SYNAPSE_EVALUATION_SUMMARY dice_epochs=%d dice_seconds=%.3f full_count=%d full_seconds=%.3f",
+                 max_epoch, basic_seconds, full_count, full_seconds)
     writer.close()
     return "Training Finished!"

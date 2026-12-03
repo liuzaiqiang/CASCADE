@@ -6,3 +6,6 @@
 
 ## 补充需求修订
 按原作者README与trainer.py恢复Synapse 18/12及test_vol选best机制，移除强制独立valid_vol。历史记录中的独立验证要求已被本节取代。公共预处理和格式转换默认路径迁移至上四级共享根；训练输出仍在项目内，追加encoder、optimizer和TransCASCADE特有skip/vitpatch层。六个入口和统一启动器继续nohup后台运行；新增install_cascade.sh、兼容依赖清单、安装日志和运行时验证。整仓逐行200字注释未完成，真实服务器测试未执行。
+
+## Synapse Top-N与Conda配置
+移植EMCAD两阶段在线筛选机制，保持CASCADE四头聚合；加入只读评价保护、榜单及历史、指标文件名。六个训练/测试Shell显式提供Conda配置并自动激活。默认N=6、门槛0%，关闭模式仅best。未运行真实GPU训练。

@@ -48,7 +48,10 @@ parser.add_argument('--model_variant', choices=['PVT-CASCADE', 'TransCASCADE'], 
 parser.add_argument('--pretrained_weight', default=None)
 parser.add_argument('--num_workers', type=int, default=8)
 parser.add_argument('--output_dir', default=None)
-parser.add_argument('--top_n', type=int, default=3)
+from utils.synapse_candidate_selection import validate_topk_config
+parser.add_argument('--synapse_topk_enabled', type=int, choices=[0, 1], default=1)
+parser.add_argument('--synapse_topk_size', '--top_n', dest='synapse_topk_size', type=int, default=6)
+parser.add_argument('--synapse_topk_dice_threshold', type=float, default=0.0, help='Dice percentage [0,100]')
 parser.add_argument('--max_train_batches', type=int, default=0)
 parser.add_argument('--max_valid_cases', type=int, default=0)
 parser.add_argument('--smoke_test', action='store_true')
@@ -92,8 +95,9 @@ if __name__ == "__main__":
     args.is_pretrain = True
     args.exp = args.model_variant + '_' + dataset_name + str(args.img_size)
     from lib.experiment_paths import reserve, record
-    if args.num_classes != 9 or args.img_size % 32 or args.top_n < 1:
-        raise ValueError("Synapse requires nine classes, size divisible by 32, positive top_n")
+    if args.num_classes != 9 or args.img_size % 32:
+        raise ValueError("Synapse requires nine classes and size divisible by 32")
+    validate_topk_config(args.synapse_topk_enabled, args.synapse_topk_size, args.synapse_topk_dice_threshold)
     if (args.max_train_batches or args.max_valid_cases) and not args.smoke_test:
         raise ValueError("Batch/case limits require --smoke_test")
     if args.n_gpu != 1:
@@ -101,6 +105,8 @@ if __name__ == "__main__":
     if not torch.cuda.is_available():
         raise RuntimeError("CUDA required for this legacy trainer")
     if args.smoke_test:
+        # 有限病例冒烟不允许产生正式榜单候选，实际配置写入config.json。
+        args.synapse_topk_enabled = 0
         args.max_epochs = 1
         args.max_train_batches = args.max_train_batches or 2
         args.max_valid_cases = args.max_valid_cases or 1

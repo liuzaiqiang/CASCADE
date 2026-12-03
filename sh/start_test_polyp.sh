@@ -9,4 +9,9 @@
 # CHECKPOINT：显式给出本次要评价的完整分割权重；禁止自动挑选最新或最优实验，以避免把其他超参数的模型误作本次结果。测试尺寸、模型变体必须和训练config.json一致。OUTPUT_DIR可在Polyp测试中覆盖预测保存目录。
 # set -euo pipefail：未处理命令失败、未定义变量或管道失败立即退出；exec替换当前包装Shell，所有附加参数按原样转交，不使用eval。
 set -euo pipefail
+# 服务器专属配置（可直接改下面两行；外部环境变量优先）。使用 - 而非 :- 保留显式空值。
+# CONDA_BASE 是已有Conda安装根目录，CONDA_ENV_PREFIX 是本项目环境绝对路径；不是环境名称字符串。
+# 两者都设为空则沿用已激活环境；仅一个为空则拒绝启动，防止误用base或其他模型的依赖。
+export CONDA_BASE="${CONDA_BASE-/home/mlf/anaconda3}"
+export CONDA_ENV_PREFIX="${CONDA_ENV_PREFIX-${CONDA_BASE:+$CONDA_BASE/envs/cascade}}"
 exec bash "$(dirname "${BASH_SOURCE[0]}")/launch.sh" test polyp "$@"

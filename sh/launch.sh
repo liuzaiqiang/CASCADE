@@ -8,6 +8,10 @@ FAMILY="${2:?synapse, acdc or polyp}"
 shift 2
 # 先拒绝非法阶段，避免误入测试分支或者在后台执行非预期命令。
 [[ "$MODE" == train || "$MODE" == test ]] || { echo "Unsupported mode: $MODE" >&2; exit 2; }
+# 内部队列等待模式：仅训练允许。单次启动默认0，仍保持原有nohup后台行为。
+CASCADE_QUEUE_WAIT="${CASCADE_QUEUE_WAIT:-0}"
+[[ "$CASCADE_QUEUE_WAIT" =~ ^[01]$ ]] || { echo "Invalid CASCADE_QUEUE_WAIT" >&2; exit 2; }
+[[ "$CASCADE_QUEUE_WAIT" == 0 || "$MODE" == train ]] || { echo "Queue wait is training only" >&2; exit 2; }
 # 项目根作为路径锚点，而不是终端当前目录；与EMCAD共享资产的四级相对规则一致。
 PROJECT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$PROJECT_DIR"
@@ -133,6 +137,7 @@ printf 'LOG_FILE=%s\n' "$LOG_FILE"
 {
  printf 'RUN_ID=%s\nDATA_ROOT=%s\nPRETRAINED_ROOT=%s\nCUDA_VISIBLE_DEVICES=%s\n' "$RUN_ID" "$DATA_ROOT" "$PRETRAINED_ROOT" "$CUDA_VISIBLE_DEVICES"
  printf 'CONDA_BASE=%s\nCONDA_ENV_PREFIX=%s\nCONDA_PREFIX=%s\nPYTHON_BIN=%s\n' "$CONDA_BASE" "$CONDA_ENV_PREFIX" "${CONDA_PREFIX:-}" "$(command -v "$PYTHON_BIN")"
+ printf 'QUEUE_ID=%s\nRUN_PURPOSE=%s\n' "${CASCADE_QUEUE_ID:-}" "${RUN_PURPOSE:-}"
  printf 'COMMAND:'; printf ' %q' "$PYTHON_BIN" -u "$ENTRY" "${COMMON[@]}" "${ARGS[@]}" "$@"; printf '\n'
 } >> "$LOG_FILE"
 # CUDA 预检不在后台执行：缺少 PyTorch/CUDA 时，立即显示错误并返回非零退出码。
@@ -151,6 +156,20 @@ PID=$!
 # PID 文件与日志同名，统一存放在项目根 logs 中。历史 PID 文件不会被覆盖或清理。
 (set -o noclobber; printf '%s\n' "$PID" > "$PID_FILE")
 printf '[INFO] PID=%s\n[INFO] PID_FILE=%s\n' "$PID" "$PID_FILE" >> "$LOG_FILE"
+# 队列内部等待：当前launch shell是Python的直接父进程，wait取得实际退出状态。
+# 不使用kill -0轮询；不因进程刚创建便认为seed成功；单次模式保持下面原有启动检测。
+if [[ "$CASCADE_QUEUE_WAIT" == 1 ]]; then
+  printf 'RUN_ID=%s\nPID=%s\nPID_FILE=%s\nLOG_FILE=%s\n' "$RUN_ID" "$PID" "$PID_FILE" "$LOG_FILE"
+  if wait "$PID"; then
+    status=0
+  else
+    status=$?
+  fi
+  printf '%s\n' "$status" > "$LOG_DIR/$RUN_ID.exit_code"
+  printf '[INFO] TRAIN_EXIT_CODE=%s\n' "$status" >> "$LOG_FILE"
+  printf 'TRAIN_EXIT_CODE=%s\n' "$status"
+  exit "$status"
+fi
 # 短暂检测立即退出的启动错误；不等待完整训练，也不把进程存活等同于模型验收通过。
 sleep 1
 if ! kill -0 "$PID" 2>/dev/null; then

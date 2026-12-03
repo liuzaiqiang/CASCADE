@@ -1,0 +1,132 @@
+#!/usr/bin/env bash
+# CASCADE 多种子串行训练调度器。参考EMCAD run_seed_queue.sh的真实进程等待及失败策略。
+# 调用现有单次训练入口，不改模型、损失、数据划分、评价或权重选择机制。
+# 用法：bash sh/run_seed_queue.sh synapse 2222 3407 5678
+#       DATASET_NAME=ColonDB CUDA_DEVICE=1 bash sh/run_seed_queue.sh polyp 2222 3407
+#       bash sh/run_seed_queue.sh acdc 2222 3407
+# 默认整条队列nohup后台执行；每个seed使用独立训练日志、配置和权重目录。
+set -euo pipefail
+set +m
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+SCRIPT_PATH="$SCRIPT_DIR/$(basename "${BASH_SOURCE[0]}")"
+PROJECT_DIR="$(cd "$SCRIPT_DIR/.." && pwd)"
+# 可选的服务器配置统一覆盖各单次启动器；不设置则继承对应start_train脚本自己的默认值。
+# export CONDA_BASE="/home/mlf/anaconda3"
+# export CONDA_ENV_PREFIX="/home/mlf/anaconda3/envs/cascade"
+# CONTINUE_ON_ERROR=0遇到首个失败立即停止；1继续剩余seed，但队列最终返回非零。
+CONTINUE_ON_ERROR="${CONTINUE_ON_ERROR:-0}"
+[[ "$CONTINUE_ON_ERROR" =~ ^[01]$ ]] || { echo "CONTINUE_ON_ERROR must be 0 or 1" >&2; exit 2; }
+WORKER=0
+if [[ "${1:-}" == --worker ]]; then
+    WORKER=1
+    shift
+fi
+if (( $# < 2 )); then
+    echo "Usage: bash sh/run_seed_queue.sh <synapse|acdc|polyp> <seed1> [seed2 ...]" >&2
+    exit 2
+fi
+FAMILY="${1,,}"
+shift
+case "$FAMILY" in
+    synapse|acdc|polyp) LAUNCHER="$SCRIPT_DIR/start_train_${FAMILY}.sh" ;;
+    *) echo "Unsupported training family: $FAMILY" >&2; exit 2 ;;
+esac
+[[ -f "$LAUNCHER" ]] || { echo "Missing launcher: $LAUNCHER" >&2; exit 2; }
+# 先验证全部种子，限制到NumPy随机种子可接受的32位无符号范围。
+# 拒绝重复值和前导零（0本身合法），避免同一队列误重复实验或Bash八进制歧义。
+declare -A seen=()
+for seed in "$@"; do
+    if [[ ! "$seed" =~ ^(0|[1-9][0-9]{0,9})$ ]] || (( 10#$seed > 4294967295 )); then
+        echo "Invalid seed (expected integer 0..4294967295): $seed" >&2
+        exit 2
+    fi
+    if [[ -n "${seen[$seed]+x}" ]]; then
+        echo "Duplicate seed: $seed" >&2
+        exit 2
+    fi
+    seen[$seed]=1
+done
+# 每个训练启动器放在独立进程组，队列收到TERM时可通知该组（包含DataLoader子进程）。
+# Linux util-linux 的setsid不需要GPU；关闭Bash job control以保证后台setsid直接exec。
+command -v setsid >/dev/null
+command -v nohup >/dev/null
+LOG_ROOT="$PROJECT_DIR/logs"
+mkdir -p "$LOG_ROOT"
+if (( ! WORKER )); then
+    # 只在外层创建独立队列标识；内部worker继承，禁止重复创建或覆盖已有日志。
+    QUEUE_ID="seed_queue_${FAMILY}_$(date +%Y%m%d_%H%M%S%N)_$$"
+    QUEUE_LOG="$LOG_ROOT/$QUEUE_ID.log"
+    QUEUE_STATUS="$LOG_ROOT/$QUEUE_ID.status.tsv"
+    QUEUE_EXIT="$LOG_ROOT/$QUEUE_ID.exit_code"
+    QUEUE_PID_FILE="$LOG_ROOT/$QUEUE_ID.pid"
+    (set -o noclobber; : > "$QUEUE_LOG")
+    export QUEUE_ID QUEUE_LOG QUEUE_STATUS QUEUE_EXIT CONTINUE_ON_ERROR
+    nohup bash "$SCRIPT_PATH" --worker "$FAMILY" "$@" >> "$QUEUE_LOG" 2>&1 < /dev/null &
+    QUEUE_PID=$!
+    (set -o noclobber; printf '%s\n' "$QUEUE_PID" > "$QUEUE_PID_FILE")
+    printf 'QUEUE_ID=%s\nQUEUE_PID=%s\nQUEUE_PID_FILE=%s\nQUEUE_LOG=%s\nQUEUE_STATUS=%s\nQUEUE_EXIT_CODE_FILE=%s\n' \
+        "$QUEUE_ID" "$QUEUE_PID" "$QUEUE_PID_FILE" "$QUEUE_LOG" "$QUEUE_STATUS" "$QUEUE_EXIT"
+    printf 'VIEW_LOG: tail -f %q\nSTOP: kill -TERM %s\n' "$QUEUE_LOG" "$QUEUE_PID"
+    exit 0
+fi
+# 内部入口只接受外层创建的路径；不是日常启动参数。
+: "${QUEUE_ID:?internal worker}" "${QUEUE_LOG:?internal worker}" "${QUEUE_STATUS:?internal worker}" "${QUEUE_EXIT:?internal worker}"
+export CASCADE_QUEUE_ID="$QUEUE_ID"
+ACTIVE_PID=""
+ACTIVE_SEED=""
+trap 'rc=$?; printf "%s\n" "$rc" > "$QUEUE_EXIT"; printf "[QUEUE EXIT] code=%s time=%s\n" "$rc" "$(date "+%F %T")"' EXIT
+# 单条状态记录对应一个seed的开始或结束。空exit_code表示尚未结束，不等于成功。
+printf 'seed\tstate\texit_code\ttime\n' > "$QUEUE_STATUS"
+record_status() {
+    printf '%s\t%s\t%s\t%s\n' "$1" "$2" "$3" "$(date '+%F %T')" >> "$QUEUE_STATUS"
+}
+stop_queue() {
+    # TERM优先；信号处理期间忽略重复信号，禁止继续启动下一seed。
+    trap '' TERM INT
+    echo "[QUEUE] Stop requested; active_seed=${ACTIVE_SEED:-none} launcher_pid=${ACTIVE_PID:-none}"
+    if [[ -n "$ACTIVE_PID" ]]; then
+        # 进程组尚未建立的极短窗口使用直接PID回退；只操作本队列自己创建的子进程。
+        kill -TERM -- "-$ACTIVE_PID" 2>/dev/null || kill -TERM "$ACTIVE_PID" 2>/dev/null || true
+        wait "$ACTIVE_PID" 2>/dev/null || true
+        record_status "$ACTIVE_SEED" CANCELLED 143
+    fi
+    exit 143
+}
+trap stop_queue TERM INT
+echo "[QUEUE] family=$FAMILY dataset=${DATASET_NAME:-default} seeds=$*"
+echo "[QUEUE] launcher=$LAUNCHER gpu=${CUDA_DEVICE:-0} continue_on_error=$CONTINUE_ON_ERROR"
+printf '[QUEUE] RUN_PURPOSE=%s\n' "${RUN_PURPOSE:-unspecified}"
+FAILED=()
+for seed in "$@"; do
+    ACTIVE_SEED="$seed"
+    record_status "$seed" STARTED ""
+    echo "[QUEUE] START seed=$seed time=$(date '+%F %T')"
+    # 复用单次训练脚本；CASCADE_QUEUE_WAIT只改变启动器的等待行为，不修改任何Python参数。
+    # 单独子Shell继承同一组环境变量，每次仅SEED不同；wait等待真正训练退出而非nohup启动成功。
+    SEED="$seed" CASCADE_QUEUE_WAIT=1 setsid bash "$LAUNCHER" &
+    ACTIVE_PID=$!
+    if wait "$ACTIVE_PID"; then
+        status=0
+    else
+        status=$?
+    fi
+    ACTIVE_PID=""
+    ACTIVE_SEED=""
+    if (( status == 0 )); then
+        record_status "$seed" COMPLETED 0
+        echo "[QUEUE] COMPLETE seed=$seed time=$(date '+%F %T')"
+    else
+        record_status "$seed" FAILED "$status"
+        FAILED+=("$seed:$status")
+        echo "[QUEUE] FAILED seed=$seed exit_code=$status"
+        if [[ "$CONTINUE_ON_ERROR" == 0 ]]; then
+            echo "[QUEUE] Remaining seeds not started."
+            exit "$status"
+        fi
+    fi
+done
+if (( ${#FAILED[@]} > 0 )); then
+    echo "[QUEUE] Completed with failures: ${FAILED[*]}"
+    exit 1
+fi
+echo "[QUEUE] All seeds completed."

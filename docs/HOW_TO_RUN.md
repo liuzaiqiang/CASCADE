@@ -62,3 +62,16 @@ CONDA_BASE=/root/miniconda3 CONDA_ENV_PREFIX=/root/miniconda3/envs/cascade bash 
 CONDA_BASE= CONDA_ENV_PREFIX= bash sh/start_train_synapse.sh
 ```
 六个训练/测试入口顶部均提供可修改的Conda路径默认值（/home/mlf/anaconda3及其envs/cascade），launch.sh执行真正激活；外部变量优先。安装脚本仍用于创建新环境，不强制激活待创建环境。
+
+## 同模型多种子连续训练
+参考EMCAD sh/run_seed_queue.sh；CASCADE现有wrapper使用exec，不能source后直接wait，因此新增内部CASCADE_QUEUE_WAIT模式，默认单次启动行为不变。队列复用对应start_train脚本，仅逐次设置SEED，等待实际Python退出才启动下一个seed。整条队列默认nohup后台运行；不自动执行独立测试脚本或选取测试最佳种子。Synapse Top-N保持原样；ACDC、Polyp不新增Top-N。
+
+```bash
+bash sh/run_seed_queue.sh synapse 2222 3407 5678
+bash sh/run_seed_queue.sh acdc 2222 3407 5678
+DATASET_NAME=ColonDB bash sh/run_seed_queue.sh polyp 2222 3407 5678
+CUDA_DEVICE=1 MODEL_VARIANT=PVT-CASCADE bash sh/run_seed_queue.sh acdc 2222 3407
+CONTINUE_ON_ERROR=1 bash sh/run_seed_queue.sh synapse 2222 3407 5678
+CONDA_BASE=/root/miniconda3 CONDA_ENV_PREFIX=/root/miniconda3/envs/cascade bash sh/run_seed_queue.sh synapse 2222 3407
+```
+所有种子必须是0..4294967295的非负十进制整数（不带前导零），队列内不允许重复。队列参数仅接受数据集类型和种子列表；其他配置使用已有环境变量或修改所选启动器，避免附加--seed覆盖实际队列种子。默认首个失败即停止，CONTINUE_ON_ERROR=1继续其余seed但最终返回非零状态。logs/seed_queue_*.log、.pid、.status.tsv、.exit_code记录队列状态；单次日志仍独立，队列内运行结束后还生成对应.exit_code。模型目录沿用已有seed层与时间戳，互不覆盖。终止队列使用启动时打印的QUEUE_PID（先核对PID身份），kill -TERM PID会通知当前训练进程组并停止后续种子；SIGKILL无法触发清理或写最终退出码。不同队列不做GPU互斥，避免在同一张卡上意外启动多条队列。真实训练和服务器环境仍须单独验收。

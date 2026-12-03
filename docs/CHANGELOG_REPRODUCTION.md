@@ -1,2 +1,5 @@
 # 变更记录
 起始commit d3f050ad6337ef1d8213367eefb5e141bcf2ce75。第一批 bf9036acba00d372cceb177c439909bafbbab5e2。第二批修改：lib/experiment_paths.py 新增按核心参数分层、config.json与严格检查；Synapse trainer 增加独立验证Top-N、有限步训练、每轮train()；测试保留四头求和、追加病例CSV和可选EMCAD配色overlay，figure finally关闭；ACDC显式变体和checkpoint；Polyp训练与测试分开并保存二值预测；sh共七个脚本统一启动。未改CASCADE解码器及PVT/ViT核心算子。行为变化：标签语义、选择数据集及空掩膜指标会改变旧结果，历史结果不能直接混用。全部运行验收尚未完成，参考EMCAD只读。
+
+## 后台启动适配
+七个 Shell 文件统一默认后台执行，launch.sh 同步 CUDA 预检后使用 nohup 直接启动 Python，记录真实 PID、独立 RUN_ID 和项目根 logs/ 日志；追加简短启动检查。未修改网络、训练超参数、数据划分或权重目录。未启动真实训练/测试。

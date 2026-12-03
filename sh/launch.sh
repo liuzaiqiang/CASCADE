@@ -1,11 +1,13 @@
 #!/usr/bin/env bash
-# CASCADE统一启动器：所有训练/测试入口只通过此处传递实际参数。默认前台运行，退出码真实可见；不自行启动长训练。
+# CASCADE统一启动器：所有训练/测试入口只通过此处传递实际参数。默认使用 nohup 后台运行；启动器先同步预检，再记录真实 Python PID，用户退出 SSH 后任务仍可继续。
 set -euo pipefail
 # MODE决定训练或测试入口；它不直接改变神经网络。训练执行优化与验证，测试读取指定完整权重。外层六个脚本传入固定的MODE，用户无需编辑。
 MODE="${1:?train or test}"
 # FAMILY选择数据任务的处理逻辑。Synapse和ACDC使用多类别体数据，Polyp使用二维RGB及二值掩膜。不同任务的输出头通道数和损失类型由实际Python入口确定。
 FAMILY="${2:?synapse, acdc or polyp}"
 shift 2
+# 先拒绝非法阶段，避免误入测试分支或者在后台执行非预期命令。
+[[ "$MODE" == train || "$MODE" == test ]] || { echo "Unsupported mode: $MODE" >&2; exit 2; }
 # 项目根作为路径锚点，而不是终端当前目录；与EMCAD共享资产的四级相对规则一致。
 PROJECT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$PROJECT_DIR"
@@ -95,14 +97,52 @@ esac
 if [[ "$MODE" == train && -n "${PRETRAINED_WEIGHT:-}" ]]; then ARGS+=(--pretrained_weight "$PRETRAINED_WEIGHT"); fi
 # 仅Synapse提供有限步数冒烟入口；其他入口不能假装支持该参数。
 if [[ "${SMOKE_TEST:-0}" == 1 && "$FAMILY" != synapse ]]; then echo "Smoke mode not implemented for $FAMILY" >&2; exit 2; fi
-# 所有参数原样打印，终端输出写到项目根logs，与EMCAD的日志位置一致。
-mkdir -p "$PROJECT_DIR/logs"
-# 日志位于项目根logs，文件名带任务、变体、输入尺寸、batch、学习率、种子及时间戳，用于检索实际配置，避免覆盖既有记录。
-LOG_FILE="$PROJECT_DIR/logs/${MODE}_${FAMILY}_${VARIANT}_img${IMG_SIZE}_bs${BATCH_SIZE}_lr${BASE_LR}_seed${SEED}_$(date +%Y%m%d%H%M%S%N).log"
+# 训练和测试统一后台运行；启动前的依赖/CUDA检查仍同步执行，失败时不会创建后台训练进程。
+# 每次启动使用独立运行标识，同名日志、PID 不覆盖其他实验。数据集名加入息肉任务日志，便于按数据集定位。
+command -v nohup >/dev/null
+LOG_DIR="$PROJECT_DIR/logs"
+mkdir -p "$LOG_DIR"
+RUN_ID="${MODE}_${FAMILY}_${DATASET_NAME:-$FAMILY}_${VARIANT}_img${IMG_SIZE}_bs${BATCH_SIZE}_lr${BASE_LR}_seed${SEED}_$(date +%Y%m%d%H%M%S%N)_$$"
+LOG_FILE="$LOG_DIR/$RUN_ID.log"
+PID_FILE="$LOG_DIR/$RUN_ID.pid"
+export RUN_ID
+# 使用 noclobber 创建日志：即便极端情况下出现重复运行标识，也拒绝覆盖原有日志。
+(set -o noclobber; : > "$LOG_FILE")
 printf 'LOG_FILE=%s\n' "$LOG_FILE"
 {
- printf 'DATA_ROOT=%s\nPRETRAINED_ROOT=%s\nCUDA_VISIBLE_DEVICES=%s\n' "$DATA_ROOT" "$PRETRAINED_ROOT" "$CUDA_VISIBLE_DEVICES"
+ printf 'RUN_ID=%s\nDATA_ROOT=%s\nPRETRAINED_ROOT=%s\nCUDA_VISIBLE_DEVICES=%s\n' "$RUN_ID" "$DATA_ROOT" "$PRETRAINED_ROOT" "$CUDA_VISIBLE_DEVICES"
  printf 'COMMAND:'; printf ' %q' "$PYTHON_BIN" -u "$ENTRY" "${COMMON[@]}" "${ARGS[@]}" "$@"; printf '\n'
- "$PYTHON_BIN" -c 'import torch; print(torch.__version__); assert torch.cuda.is_available(), "CUDA required"'
- "$PYTHON_BIN" -u "$ENTRY" "${COMMON[@]}" "${ARGS[@]}" "$@"
-} 2>&1 | tee "$LOG_FILE"
+} >> "$LOG_FILE"
+# CUDA 预检不在后台执行：缺少 PyTorch/CUDA 时，立即显示错误并返回非零退出码。
+if "$PYTHON_BIN" -c 'import torch; print(torch.__version__); assert torch.cuda.is_available(), "CUDA required"' >> "$LOG_FILE" 2>&1; then
+  printf '[INFO] CUDA preflight passed\n' >> "$LOG_FILE"
+else
+  status=$?
+  printf '[ERROR] CUDA preflight failed (exit=%s); see %s\n' "$status" "$LOG_FILE" >&2
+  tail -n 20 "$LOG_FILE" >&2
+  exit "$status"
+fi
+# nohup 忽略 SIGHUP；-u 关闭 Python 输出缓冲；标准输入断开终端，stdout/stderr 合并追加到同一日志。
+# 不使用管道、不套额外后台 shell，$! 即 nohup exec 后实际 Python 进程的 PID，而非 tee 或包装 shell 的 PID。
+nohup "$PYTHON_BIN" -u "$ENTRY" "${COMMON[@]}" "${ARGS[@]}" "$@" >> "$LOG_FILE" 2>&1 < /dev/null &
+PID=$!
+# PID 文件与日志同名，统一存放在项目根 logs 中。历史 PID 文件不会被覆盖或清理。
+(set -o noclobber; printf '%s\n' "$PID" > "$PID_FILE")
+printf '[INFO] PID=%s\n[INFO] PID_FILE=%s\n' "$PID" "$PID_FILE" >> "$LOG_FILE"
+# 短暂检测立即退出的启动错误；不等待完整训练，也不把进程存活等同于模型验收通过。
+sleep 1
+if ! kill -0 "$PID" 2>/dev/null; then
+  if wait "$PID"; then
+    printf '[INFO] Process already completed successfully. PID=%s\n' "$PID"
+  else
+    status=$?
+    printf '[ERROR] Process exited during startup (exit=%s). See %s\n' "$status" "$LOG_FILE" >&2
+    tail -n 20 "$LOG_FILE" >&2
+    exit "$status"
+  fi
+else
+  printf '[INFO] Background process started (not a training success check).\n'
+fi
+printf 'RUN_ID=%s\nPID=%s\nPID_FILE=%s\nLOG_FILE=%s\n' "$RUN_ID" "$PID" "$PID_FILE" "$LOG_FILE"
+printf 'VIEW_LOG: tail -f %q\n' "$LOG_FILE"
+printf 'CHECK_PID: ps -p %s -o pid,ppid,stat,etime,args\n' "$PID"

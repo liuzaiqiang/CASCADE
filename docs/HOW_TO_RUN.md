@@ -22,7 +22,7 @@ DATASET_NAME=ColonDB CHECKPOINT=/actual/run/PolypPVT-CASCADE.pth bash sh/start_t
 bash sh/start_train_acdc.sh
 CHECKPOINT=/actual/run/best.pth bash sh/start_test_acdc.sh
 ```
-ColonDB、ACDC暂未提供有限步数冒烟选项，不能视为已经验证；独立验证在训练内部执行。完整恢复优化器断点、跨模型效果图、统一评价、显存测量仍未实现。Synapse冒烟权重不可用于正式结果。脚本前台执行，终端和logs同时记录；需要后台时可自行使用nohup并检查退出状态。不要在缺失验证集、权重、环境或未验收时执行完整训练。完整checkpoint测试要求同目录config.json。
+ColonDB、ACDC暂未提供有限步数冒烟选项，不能视为已经验证；独立验证在训练内部执行。完整恢复优化器断点、跨模型效果图、统一评价、显存测量仍未实现。Synapse冒烟权重不可用于正式结果。六个训练/测试入口均默认通过 nohup 后台运行，直接 bash 启动即可，不必额外添加 nohup 或 &。启动前同步检查 CUDA；通过后打印 RUN_ID、PID、PID_FILE、LOG_FILE。日志和 PID 文件集中存放于项目根 logs/。不要在缺失验证集、权重、环境或未验收时执行完整训练。完整checkpoint测试要求同目录config.json。
 
 模型合成数据检查（独立于训练，不读取真实数据，不保存正式权重）：
 ```bash
@@ -31,3 +31,17 @@ python -m tools.preflight --task polyp --batch 16 --device cuda
 python -m tools.preflight --task acdc --batch 12 --device cuda
 ```
 以上仅覆盖PVT-CASCADE变体；ACDC默认TransCASCADE不能据此判为通过。显存不足应明确调整配置并重新测量，不要自动改batch。--synthetic-no-pretrain 仅用于合成调试，不得用于正式复现。测试脚本已阻止 Synapse 冒烟权重进入正式测试。
+
+## 后台任务管理
+启动器只负责提交后台任务，返回不代表训练成功。启动后若程序退出，查看日志中的异常；1秒内退出的错误会尽量由启动器报告退出码，后续异步退出没有单独的退出码文件。PID 文件保留历史记录，不能仅凭文件存在判断进程仍在运行。
+```bash
+# 使用启动时打印的实际路径和 PID
+ls -lt logs/*.log logs/*.pid
+tail -f logs/<RUN_ID>.log
+ps -p <PID> -o pid,ppid,stat,etime,args
+# 停止任务前核实 PID 对应的命令及 RUN_ID，避免 PID 复用误杀。
+# Linux 下可以核对进程环境（将下方数字替换为实际 PID）：
+tr '\0' '\n' < /proc/12345/environ | grep '^RUN_ID='
+kill -TERM 12345
+```
+Ctrl+C 退出 tail -f 不会停止后台 Python 任务。停止训练前应考虑尚未保存的权重和日志。启动器不自动杀死其他实验或覆盖历史日志。

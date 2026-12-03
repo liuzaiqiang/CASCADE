@@ -26,3 +26,6 @@ Linux容器通过GitHub读取新脚本并手工复制：run_seed_queue.sh的Git 
 
 ## 调度统一复查（本次）
 核心提交4b1a60b。Linux容器基于上轮复制的Shell执行代码重新应用本次修改，bash -n通过；tools/seed_queue_test.py手工复制后Git blob SHA与远程一致（f4ed4f80c7dcdbae1ddabfe4d146cd1dc9d60bd6），py_compile通过。模拟训练生成占位权重、config.json和Synapse manifest：Synapse/ACDC/Polyp两seed训练→测试严格串行、训练失败跳过测试、测试失败停止后续seed均通过；整组探针后段超时被终止，随后单独重测同卡锁拒绝（73）、异卡队列并行完成、显式权重纯测试、单次训练/测试立即返回均通过。未运行真实训练、真实权重加载、数据或GPU；测试脚本扩充用例用于服务器回归，未在此环境执行整份新测试文件。日志隔离Python修改为源码核查。互斥范围同一Linux用户、服务器、CASCADE队列和物理GPU编号，不约束独立手工任务。
+
+## 启动参数/权重溯源验证
+核心提交89f7886。Linux CPU容器手工复制lib/experiment_paths.py，Git blob SHA完全匹配远程10e770eadef5458f922f9905d20e804b23e198ac（10057字节），py_compile通过。用临时目录、合成Linear网络、AdamW、DataLoader和占位权重进行检查：原顶层seed/Top-N参数保留、旧check_checkpoint兼容、预训练和测试权重SHA256、训练配置SHA256、列表样本数、日志路径、模型参数量、优化器初始学习率和loader批次数、CPU torch RNG前后相等、独占写入防覆盖、RUN_CONFIG/TEST_CONFIG/MODEL_RUNTIME输出，全部通过。仅辅助模块CPU合成验收；未执行完整模型、真实训练/测试、GPU环境、全部Shell或整仓语法检查。

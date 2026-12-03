@@ -152,6 +152,8 @@ if __name__ == "__main__":
 
     from lib.experiment_paths import check_checkpoint
     snapshot = check_checkpoint(args.checkpoint, {'model_variant': args.model_variant, 'img_size': args.img_size, 'num_classes': args.num_classes})
+    if args.model_variant == 'TransCASCADE':
+        check_checkpoint(snapshot, {'vit_name': args.vit_name, 'n_skip': args.n_skip, 'vit_patches_size': args.vit_patches_size})
     snapshot_path = os.path.dirname(snapshot)
     if args.eval_split == 'test_vol':
         import json

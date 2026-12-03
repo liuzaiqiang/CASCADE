@@ -1,7 +1,9 @@
 #!/usr/bin/env bash
 # CASCADE统一启动器：所有训练/测试入口只通过此处传递实际参数。默认前台运行，退出码真实可见；不自行启动长训练。
 set -euo pipefail
+# MODE决定训练或测试入口；它不直接改变神经网络。训练执行优化与验证，测试读取指定完整权重。外层六个脚本传入固定的MODE，用户无需编辑。
 MODE="${1:?train or test}"
+# FAMILY选择数据任务的处理逻辑。Synapse和ACDC使用多类别体数据，Polyp使用二维RGB及二值掩膜。不同任务的输出头通道数和损失类型由实际Python入口确定。
 FAMILY="${2:?synapse, acdc or polyp}"
 shift 2
 # 项目根作为路径锚点，而不是终端当前目录；与EMCAD共享资产的四级相对规则一致。
@@ -24,48 +26,65 @@ command -v "$PYTHON_BIN" >/dev/null
 # CUDA_DEVICE选择物理显卡；进入Python后可见设备编号从0重新编号，默认单卡。
 export CUDA_VISIBLE_DEVICES="${CUDA_DEVICE:-0}"
 # SEED控制初始化、数据增强及随机采样；同一实验的多个独立seed不能按测试最佳值挑选。
+# 随机种子必须记录。种子固定不等于所有CUDA算子严格确定性，后端版本、工作线程、算法选择也会影响复现。每次独立seed的结果都应保留。
 SEED="${SEED:-2222}"
 # NUM_WORKERS只影响加载进程数量；Synapse默认沿用8，Polyp默认4。
 # 训练尺寸、batch、epoch、学习率分别沿用原作者对应入口，不机械复制EMCAD设置。
 case "$FAMILY" in
  synapse)
+# 模型变体区分PVT编码器与CNN-ViT混合编码器；对应权重结构不同，不可混用。默认值参照原作者入口及本次PVT对比目标。
   VARIANT="${MODEL_VARIANT:-PVT-CASCADE}"
+# IMG_SIZE定义网络输入高宽；BATCH_SIZE定义一次数据加载的样本数量；MAX_EPOCHS决定完整训练轮数；BASE_LR决定优化器初始学习率。修改任一值会改变实验配置，尤其Polyp每个batch含三尺度更新，显存和更新次数不能只按名义batch推断。
   IMG_SIZE="${IMG_SIZE:-224}"; BATCH_SIZE="${BATCH_SIZE:-24}"; MAX_EPOCHS="${MAX_EPOCHS:-150}"; BASE_LR="${BASE_LR:-0.0001}"
+# 数据加载子进程数可依服务器CPU和共享内存调整；0通常用于排查多进程读取问题。增加worker不会增大模型参数，但可能增加内存占用。
   NUM_WORKERS="${NUM_WORKERS:-8}"
+# Bash数组保存实际传入Python的参数和对应值，双引号确保路径中的空格不会破坏参数边界。修改参数默认值后必须检查日志中的COMMAND。
   COMMON=(--model_variant "$VARIANT" --img_size "$IMG_SIZE" --batch_size "$BATCH_SIZE" --max_epochs "$MAX_EPOCHS" --base_lr "$BASE_LR" --seed "$SEED")
   if [[ "$MODE" == train ]]; then
     # 独立验证集必须提前建立；缺失时失败，不自动用test_vol替代。
     ENTRY=train_synapse.py
+# 任务专属参数通过数组追加，保证其真正传入对应argparse入口；测试必须提供指定权重，不能依据测试结果自动挑选候选权重。
     ARGS=(--num_workers "$NUM_WORKERS" --top_n "${TOP_N:-3}")
     if [[ "${SMOKE_TEST:-0}" == 1 ]]; then
       ARGS+=(--smoke_test --max_train_batches "${MAX_TRAIN_BATCHES:-2}" --max_valid_cases "${MAX_VALID_CASES:-1}")
     fi
   else
     ENTRY=test_synapse.py
+# 任务专属参数通过数组追加，保证其真正传入对应argparse入口；测试必须提供指定权重，不能依据测试结果自动挑选候选权重。
     ARGS=(--checkpoint "${CHECKPOINT:?explicit checkpoint required}")
     if [[ "${SAVE_PNG:-0}" == 1 ]]; then ARGS+=(--save_png); fi
   fi
   ;;
  acdc)
+# 模型变体区分PVT编码器与CNN-ViT混合编码器；对应权重结构不同，不可混用。默认值参照原作者入口及本次PVT对比目标。
   VARIANT="${MODEL_VARIANT:-TransCASCADE}"
+# IMG_SIZE定义网络输入高宽；BATCH_SIZE定义一次数据加载的样本数量；MAX_EPOCHS决定完整训练轮数；BASE_LR决定优化器初始学习率。修改任一值会改变实验配置，尤其Polyp每个batch含三尺度更新，显存和更新次数不能只按名义batch推断。
   IMG_SIZE="${IMG_SIZE:-224}"; BATCH_SIZE="${BATCH_SIZE:-12}"; MAX_EPOCHS="${MAX_EPOCHS:-150}"; BASE_LR="${BASE_LR:-0.0001}"
+# Bash数组保存实际传入Python的参数和对应值，双引号确保路径中的空格不会破坏参数边界。修改参数默认值后必须检查日志中的COMMAND。
   COMMON=(--model_variant "$VARIANT" --img_size "$IMG_SIZE" --batch_size "$BATCH_SIZE" --max_epochs "$MAX_EPOCHS" --lr "$BASE_LR" --seed "$SEED")
   if [[ "$MODE" == train ]]; then ENTRY=train_ACDC.py; ARGS=(); else ENTRY=test_ACDC.py; ARGS=(--checkpoint "${CHECKPOINT:?explicit checkpoint required}"); fi
   ;;
  polyp)
+# 模型变体区分PVT编码器与CNN-ViT混合编码器；对应权重结构不同，不可混用。默认值参照原作者入口及本次PVT对比目标。
   VARIANT=PVT-CASCADE
+# DATASET_NAME指定共享target目录下的具体息肉数据集；ColonDB、Kvasir与ClinicDB不能在未核实划分时混用或将内部训练当作外部泛化。
   DATASET_NAME="${DATASET_NAME:-ColonDB}"
   [[ "$DATASET_NAME" =~ ^[A-Za-z0-9_-]+$ ]]
+# IMG_SIZE定义网络输入高宽；BATCH_SIZE定义一次数据加载的样本数量；MAX_EPOCHS决定完整训练轮数；BASE_LR决定优化器初始学习率。修改任一值会改变实验配置，尤其Polyp每个batch含三尺度更新，显存和更新次数不能只按名义batch推断。
   IMG_SIZE="${IMG_SIZE:-352}"; BATCH_SIZE="${BATCH_SIZE:-16}"; MAX_EPOCHS="${MAX_EPOCHS:-100}"; BASE_LR="${BASE_LR:-0.0001}"
+# 数据加载子进程数可依服务器CPU和共享内存调整；0通常用于排查多进程读取问题。增加worker不会增大模型参数，但可能增加内存占用。
   NUM_WORKERS="${NUM_WORKERS:-4}"
+# 该参数覆盖息肉数据根，不是某张图像的路径；子目录必须包含训练、验证或测试的images/masks，并由真实数据验证确保一一对应。
   POLYP_ROOT="${POLYP_ROOT:-$DATA_ROOT/polyp/target}"
   if [[ "$MODE" == train ]]; then
     ENTRY=train_polyp.py
     COMMON=(--dataset_name "$DATASET_NAME" --img_size "$IMG_SIZE" --batchsize "$BATCH_SIZE" --epoch "$MAX_EPOCHS" --lr "$BASE_LR" --seed "$SEED" --num_workers "$NUM_WORKERS")
+# 任务专属参数通过数组追加，保证其真正传入对应argparse入口；测试必须提供指定权重，不能依据测试结果自动挑选候选权重。
     ARGS=(--train_path "$POLYP_ROOT/$DATASET_NAME/train" --val_path "$POLYP_ROOT/$DATASET_NAME/val")
   else
     ENTRY=test_polyp.py
     COMMON=(--dataset_name "$DATASET_NAME" --testsize "$IMG_SIZE" --data_root "$POLYP_ROOT")
+# 任务专属参数通过数组追加，保证其真正传入对应argparse入口；测试必须提供指定权重，不能依据测试结果自动挑选候选权重。
     ARGS=(--pth_path "${CHECKPOINT:?explicit checkpoint required}" --output_dir "${OUTPUT_DIR:-$PROJECT_DIR/predictions/$(date +%Y%m%d%H%M%S%N)}")
   fi
   ;;
@@ -78,6 +97,7 @@ if [[ "$MODE" == train && -n "${PRETRAINED_WEIGHT:-}" ]]; then ARGS+=(--pretrain
 if [[ "${SMOKE_TEST:-0}" == 1 && "$FAMILY" != synapse ]]; then echo "Smoke mode not implemented for $FAMILY" >&2; exit 2; fi
 # 所有参数原样打印，终端输出写到项目根logs，与EMCAD的日志位置一致。
 mkdir -p "$PROJECT_DIR/logs"
+# 日志位于项目根logs，文件名带任务、变体、输入尺寸、batch、学习率、种子及时间戳，用于检索实际配置，避免覆盖既有记录。
 LOG_FILE="$PROJECT_DIR/logs/${MODE}_${FAMILY}_${VARIANT}_img${IMG_SIZE}_bs${BATCH_SIZE}_lr${BASE_LR}_seed${SEED}_$(date +%Y%m%d%H%M%S%N).log"
 printf 'LOG_FILE=%s\n' "$LOG_FILE"
 {

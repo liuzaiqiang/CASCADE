@@ -20,3 +20,6 @@
 
 ## Top-N补充验证
 核心提交6e5436c。CPU容器中复制三个辅助模块并逐个核对Git blob SHA，运行300轮纯榜单模拟、门槛/并列/命名/淘汰、带Conv/BN/Dropout小网络只读推理、参数/梯度/缓冲区逐值相等、故意修改参数与缓冲区触发保护、指标聚合和NaN计数，均通过。模拟权重为临时占位文件；未执行真实CASCADE模型、真实12病例、GPU或全仓语法检查。新增tests/test_synapse_topn.py提供复测入口，不能据此宣称真实训练验收通过。
+
+## 多种子调度补充验收
+Linux容器通过GitHub读取新脚本并手工复制：run_seed_queue.sh的Git blob SHA校验与提交一致（3216e77df90713227ee8a0e88af32fe6e55cc5cb），launch.sh及三个训练wrapper复制其非空非注释代码行。执行bash -n与模拟Python进程集成测试：三seed严格START/END串行、失败即停、继续策略及最终非零退出、ACDC/Polyp不传Top-N、边界seed与非法/重复seed、CUDA预检失败、TERM停止当前任务且不启动后续seed、单次启动保持后台，全部通过。新增tests/test_seed_queue.py为同类可复测测试（本容器执行的是手工探针，不是此新增文件本身）。未克隆完整仓库（DNS限制），未运行真实模型、数据、GPU或真实Conda环境。

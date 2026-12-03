@@ -74,4 +74,6 @@ CUDA_DEVICE=1 MODEL_VARIANT=PVT-CASCADE bash sh/run_seed_queue.sh acdc 2222 3407
 CONTINUE_ON_ERROR=1 bash sh/run_seed_queue.sh synapse 2222 3407 5678
 CONDA_BASE=/root/miniconda3 CONDA_ENV_PREFIX=/root/miniconda3/envs/cascade bash sh/run_seed_queue.sh synapse 2222 3407
 ```
-所有种子必须是0..4294967295的非负十进制整数（不带前导零），队列内不允许重复。队列参数仅接受数据集类型和种子列表；其他配置使用已有环境变量或修改所选启动器，避免附加--seed覆盖实际队列种子。默认首个失败即停止，CONTINUE_ON_ERROR=1继续其余seed但最终返回非零状态。logs/seed_queue_*.log、.pid、.status.tsv、.exit_code记录队列状态；单次日志仍独立，队列内运行结束后还生成对应.exit_code。模型目录沿用已有seed层与时间戳，互不覆盖。终止队列使用启动时打印的QUEUE_PID（先核对PID身份），kill -TERM PID会通知当前训练进程组并停止后续种子；SIGKILL无法触发清理或写最终退出码。不同队列不做GPU互斥，避免在同一张卡上意外启动多条队列。真实训练和服务器环境仍须单独验收。
+所有种子必须是0..4294967295的非负十进制整数（不带前导零），队列内不允许重复。队列参数仅接受数据集类型和种子列表；其他配置使用已有环境变量或修改所选启动器，避免附加--seed覆盖实际队列种子。默认首个失败即停止，CONTINUE_ON_ERROR=1继续其余seed但最终返回非零状态。logs/seed_queue_*.log、.pid、.status.tsv、.exit_code记录队列状态；单次日志仍独立，队列内已实际启动的Python进程正常退出或报错退出后还生成对应.exit_code；启动前预检失败或强制终止时以队列状态和日志为准。模型目录沿用已有seed层与时间戳，互不覆盖。终止队列使用启动时打印的QUEUE_PID（先核对PID身份），kill -TERM PID会通知当前训练进程组并停止后续种子；SIGKILL无法触发清理或写最终退出码。不同队列不做GPU互斥，避免在同一张卡上意外启动多条队列。真实训练和服务器环境仍须单独验收。
+
+回归测试（Linux，仅模拟Python训练进程，不读取真实数据、不使用GPU）：`python -m unittest discover -s tests -p test_seed_queue.py`。

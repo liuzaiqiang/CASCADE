@@ -27,6 +27,7 @@ def reserve(family, dataset, variant, size, batch, epochs, lr, seed, output=None
     result.mkdir(parents=True, exist_ok=False)
     return str(result)
 
+# 记录实际解析得到的训练参数、当前Git提交、解释器版本及启动命令。目录名只反映少数核心超参数，不能替代完整配置文件；例如数据集路径、数据加载线程、预训练权重文件、训练协议和调试标志均可能影响结果。采用独占创建模式，避免已有实验配置被后来任务覆盖。
 def record(directory, args):
     path = Path(directory) / "config.json"
     try:

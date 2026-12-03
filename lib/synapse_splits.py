@@ -2,6 +2,7 @@
 from pathlib import Path
 import re
 
+# 检查数据清单、文件存在性、病例ID交集以及18/12病例数量。不读取图像内容，不重新切片，不生成随机验证集，也不修改任何共享文件。病例级检查和切片级检查不能混为一谈：同一病例的多个切片应属于同一集合。即便文件名不同，也不能把同一个病例分配到训练和评价两侧。
 def check_splits(list_dir, train_root, test_root):
     root = Path(list_dir)
     groups = {}

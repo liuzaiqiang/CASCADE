@@ -179,11 +179,11 @@ if __name__ == '__main__':
                         default=200, help='every n epochs decay learning rate')
 
     parser.add_argument('--train_path', type=str,
-                        default=str(POLYP_ROOT / 'ColonDB' / 'train'),
+                        default=None,
                         help='path to train dataset')
 
     parser.add_argument('--val_path', type=str,
-                        default=str(POLYP_ROOT / 'ColonDB' / 'val'),
+                        default=None,
                         help='independent validation split; never pass a test split')
 
     parser.add_argument('--train_save', type=str,
@@ -194,6 +194,9 @@ if __name__ == '__main__':
     parser.add_argument('--num_workers', type=int, default=4)
     parser.add_argument('--pretrained_weight', default=None)
     opt = parser.parse_args()
+    # 直接Python启动也必须按实际dataset_name选择共享数据，而非固定ColonDB。
+    opt.train_path = opt.train_path or str(POLYP_ROOT / opt.dataset_name / 'train')
+    opt.val_path = opt.val_path or str(POLYP_ROOT / opt.dataset_name / 'val')
     import random
     random.seed(opt.seed)
     np.random.seed(opt.seed)

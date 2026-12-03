@@ -47,8 +47,7 @@ if __name__ == '__main__':
         num1 = test_loader.size
         DSC = 0.0
         JACARD = 0.0
-        preds = []
-        gts = []
+        # No accumulation of large prediction/GT arrays in memory.
         for i in range(num1):
             image, gt, name = test_loader.load_data()
             gt = np.asarray(gt, np.float32)
@@ -70,8 +69,7 @@ if __name__ == '__main__':
             if not cv2.imwrite(save_path+name, (input*255).astype(np.uint8)):
                 raise IOError('Failed to save prediction: ' + name)
             
-            preds.append(input)
-            gts.append(gt)
+            # Current sample already persisted; no need to retain full arrays.
             
             N = gt.shape
             smooth = 1

@@ -153,6 +153,14 @@ if __name__ == "__main__":
     from lib.experiment_paths import check_checkpoint
     snapshot = check_checkpoint(args.checkpoint, {'model_variant': args.model_variant, 'img_size': args.img_size, 'num_classes': args.num_classes})
     snapshot_path = os.path.dirname(snapshot)
+    if args.eval_split == 'test_vol':
+        import json
+        from pathlib import Path
+        config = json.loads((Path(snapshot_path) / 'config.json').read_text(encoding='utf-8'))
+        if config.get('smoke_test'):
+            raise ValueError('Smoke-test checkpoint cannot be evaluated on final test split')
+        if Path(args.volume_path).resolve() != Path(config['volume_path']).resolve():
+            raise ValueError('Test volume path differs from recorded training protocol')
     net.load_state_dict(torch.load(snapshot, map_location='cpu'), strict=True)
     snapshot_name = snapshot_path.split('/')[-1]
 

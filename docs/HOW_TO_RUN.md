@@ -23,3 +23,11 @@ bash sh/start_train_acdc.sh
 CHECKPOINT=/actual/run/best.pth bash sh/start_test_acdc.sh
 ```
 ColonDB、ACDC暂未提供有限步数冒烟选项，不能视为已经验证；独立验证在训练内部执行。完整恢复优化器断点、跨模型效果图、统一评价、显存测量仍未实现。Synapse冒烟权重不可用于正式结果。脚本前台执行，终端和logs同时记录；需要后台时可自行使用nohup并检查退出状态。不要在缺失验证集、权重、环境或未验收时执行完整训练。完整checkpoint测试要求同目录config.json。
+
+模型合成数据检查（独立于训练，不读取真实数据，不保存正式权重）：
+```bash
+python -m tools.preflight --task synapse --batch 24 --device cuda --complexity
+python -m tools.preflight --task polyp --batch 16 --device cuda
+python -m tools.preflight --task acdc --batch 12 --device cuda
+```
+以上仅覆盖PVT-CASCADE变体；ACDC默认TransCASCADE不能据此判为通过。显存不足应明确调整配置并重新测量，不要自动改batch。--synthetic-no-pretrain 仅用于合成调试，不得用于正式复现。测试脚本已阻止 Synapse 冒烟权重进入正式测试。

@@ -122,9 +122,9 @@ if __name__ == "__main__":
     logging.info(str(args))
     logging.info(snapshot_name)
 
-    args.test_save_dir = os.path.join(snapshot_path, args.test_save_dir)
-    test_save_path = os.path.join(args.test_save_dir, args.exp, snapshot_name)
-    os.makedirs(test_save_path, exist_ok=True)
+    from datetime import datetime
+    test_save_path = os.path.join(snapshot_path, 'evaluations', datetime.now().strftime('%Y%m%d%H%M%S%f'))
+    os.makedirs(test_save_path, exist_ok=False)
     
     
     db_test =ACDCdataset(base_dir=args.volume_path,list_dir=args.list_dir, split="test")

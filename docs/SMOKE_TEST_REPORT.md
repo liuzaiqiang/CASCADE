@@ -17,3 +17,6 @@
 - PASS：缺失H5时抛出 FileNotFoundError。
 这些只是文件清单/路径逻辑单元检查，临时文件为占位文件，未测试H5内容、PyTorch数据加载或模型。
 新增 tools/preflight.py 尚未运行；需要在实际GPU环境执行。八个Shell与所有Python源码整体语法检查尚未实际执行。
+
+## Top-N补充验证
+核心提交6e5436c。CPU容器中复制三个辅助模块并逐个核对Git blob SHA，运行300轮纯榜单模拟、门槛/并列/命名/淘汰、带Conv/BN/Dropout小网络只读推理、参数/梯度/缓冲区逐值相等、故意修改参数与缓冲区触发保护、指标聚合和NaN计数，均通过。模拟权重为临时占位文件；未执行真实CASCADE模型、真实12病例、GPU或全仓语法检查。新增tests/test_synapse_topn.py提供复测入口，不能据此宣称真实训练验收通过。

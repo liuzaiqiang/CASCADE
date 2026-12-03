@@ -12,3 +12,6 @@
 
 ## 多种子串行调度
 新增sh/run_seed_queue.sh及launch内部等待模式，复用现有三种训练入口；默认后台，按种子依次等待Python退出，记录失败策略、队列/单次退出码、日志及PID。无模型、数据、训练参数、Top-N和测试入口行为变更。
+
+## 调度统一复查
+补齐训练后测试/纯测试的串行队列、当前运行receipt及显式checkpoint映射、同用户同物理GPU flock队列互斥、取消单次启动固定sleep；修复Polyp训练内部共享日志及Synapse/ACDC重复测试共享日志。默认训练队列保持EMCAD行为，未修改网络、优化器、损失、数据划分或Synapse Top-N。

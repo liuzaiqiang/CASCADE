@@ -215,7 +215,7 @@ if __name__ == '__main__':
     opt.train_save = os.path.join(reserve('Polyp', opt.dataset_name, 'PVT-CASCADE', opt.img_size, opt.batchsize, opt.epoch, opt.lr, opt.seed, opt.train_save, encoder='pvt_v2_b2', optimizer=opt.optimizer), '')
     record(opt.train_save, opt)
     print('RUN_OUTPUT:', opt.train_save, flush=True)
-    logging.basicConfig(filename='train_log_'+model_name+'.log',
+    logging.basicConfig(filename=os.path.join(opt.train_save, 'train_log_'+model_name+'.log'),
                         format='[%(asctime)s-%(filename)s-%(levelname)s:%(message)s]',
                         level=logging.INFO, filemode='a', datefmt='%Y-%m-%d %I:%M:%S %p')
 

@@ -169,18 +169,16 @@ if __name__ == "__main__":
     net.load_state_dict(torch.load(snapshot, map_location='cpu'), strict=True)
     snapshot_name = snapshot_path.split('/')[-1]
 
-    log_folder = 'test_log/test_log_' + args.exp
-    os.makedirs(log_folder, exist_ok=True)
-    logging.basicConfig(filename=log_folder + '/'+snapshot_name+".txt", level=logging.INFO, format='[%(asctime)s.%(msecs)03d] %(message)s', datefmt='%H:%M:%S')
-    logging.getLogger().addHandler(logging.StreamHandler(sys.stdout))
-    logging.info(str(args))
-    logging.info(snapshot_name)
-
     from datetime import datetime
     if args.max_cases and args.eval_split == 'test_vol':
         raise ValueError('Limited case evaluation is not a full author-protocol test')
     test_save_path = args.output_dir or os.path.join(snapshot_path, 'evaluations', args.eval_split + '_' + datetime.now().strftime('%Y%m%d%H%M%S%f'))
     os.makedirs(test_save_path, exist_ok=False)
+    logging.basicConfig(filename=os.path.join(test_save_path, "test.log"), level=logging.INFO, format='[%(asctime)s.%(msecs)03d] %(message)s', datefmt='%H:%M:%S')
+    logging.getLogger().addHandler(logging.StreamHandler(sys.stdout))
+    logging.info(str(args))
+    logging.info(snapshot_name)
+
     inference(args, net, test_save_path)
 
 

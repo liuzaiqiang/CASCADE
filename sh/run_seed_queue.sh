@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# CASCADE 多种子串行训练调度器。参考EMCAD run_seed_queue.sh的真实进程等待及失败策略。
+# CASCADE 多种子串行训练/测试调度器。参考EMCAD run_seed_queue.sh的真实进程等待及失败策略。
 # 调用现有单次训练入口，不改模型、损失、数据划分、评价或权重选择机制。
 # 用法：bash sh/run_seed_queue.sh synapse 2222 3407 5678
 #       DATASET_NAME=ColonDB CUDA_DEVICE=1 bash sh/run_seed_queue.sh polyp 2222 3407
@@ -16,6 +16,22 @@ PROJECT_DIR="$(cd "$SCRIPT_DIR/.." && pwd)"
 # CONTINUE_ON_ERROR=0遇到首个失败立即停止；1继续剩余seed，但队列最终返回非零。
 CONTINUE_ON_ERROR="${CONTINUE_ON_ERROR:-0}"
 [[ "$CONTINUE_ON_ERROR" =~ ^[01]$ ]] || { echo "CONTINUE_ON_ERROR must be 0 or 1" >&2; exit 2; }
+# train沿用EMCAD默认只训练；train-test每个seed先训练再测试；test仅测试显式指定权重。
+QUEUE_MODE="${QUEUE_MODE:-train}"
+case "$QUEUE_MODE" in train|train-test|test) ;; *) echo "Invalid QUEUE_MODE" >&2; exit 2;; esac
+# 同一Linux用户的CASCADE队列按物理GPU编号互斥；不同GPU允许并行。
+export CUDA_DEVICE="${CUDA_DEVICE:-0}"
+[[ "$CUDA_DEVICE" =~ ^(0|[1-9][0-9]*)$ ]] || { echo "Queue requires one numeric physical GPU index" >&2; exit 2; }
+if [[ "$QUEUE_MODE" != train ]]; then
+    command -v python3 >/dev/null
+    [[ "${SMOKE_TEST:-0}" != 1 ]] || { echo "Smoke run cannot be queued for formal testing" >&2; exit 2; }
+fi
+if [[ "$QUEUE_MODE" == test ]]; then
+    : "${CHECKPOINT_MAP:?Set CHECKPOINT_MAP to a seed-tab-absolute-checkpoint TSV}"
+    CHECKPOINT_MAP="$(realpath -e "$CHECKPOINT_MAP")"
+    export CHECKPOINT_MAP
+    [[ -f "$CHECKPOINT_MAP" ]]
+fi
 WORKER=0
 if [[ "${1:-}" == --worker ]]; then
     WORKER=1
@@ -32,6 +48,8 @@ case "$FAMILY" in
     *) echo "Unsupported training family: $FAMILY" >&2; exit 2 ;;
 esac
 [[ -f "$LAUNCHER" ]] || { echo "Missing launcher: $LAUNCHER" >&2; exit 2; }
+TEST_LAUNCHER="$SCRIPT_DIR/start_test_${FAMILY}.sh"
+if [[ "$QUEUE_MODE" != train ]]; then [[ -f "$TEST_LAUNCHER" ]]; fi
 # 先验证全部种子，限制到NumPy随机种子可接受的32位无符号范围。
 # 拒绝重复值和前导零（0本身合法），避免同一队列误重复实验或Bash八进制歧义。
 declare -A seen=()
@@ -50,9 +68,16 @@ done
 # Linux util-linux 的setsid不需要GPU；关闭Bash job control以保证后台setsid直接exec。
 command -v setsid >/dev/null
 command -v nohup >/dev/null
+command -v flock >/dev/null
 LOG_ROOT="$PROJECT_DIR/logs"
 mkdir -p "$LOG_ROOT"
 if (( ! WORKER )); then
+    # 在后台提交前非阻塞获取锁；锁FD由worker及子进程继承，最后一个持有者退出自动释放。
+    LOCK_ROOT="/tmp/cascade-seed-queue-${UID}"
+    (umask 077; mkdir -p "$LOCK_ROOT")
+    [[ -O "$LOCK_ROOT" && ! -L "$LOCK_ROOT" ]] || { echo "Unsafe queue lock directory" >&2; exit 2; }
+    exec 9>>"$LOCK_ROOT/gpu_${CUDA_DEVICE}.lock"
+    flock -n 9 || { echo "GPU $CUDA_DEVICE already has an active CASCADE seed queue" >&2; exit 73; }
     # 只在外层创建独立队列标识；内部worker继承，禁止重复创建或覆盖已有日志。
     QUEUE_ID="seed_queue_${FAMILY}_$(date +%Y%m%d_%H%M%S%N)_$$"
     QUEUE_LOG="$LOG_ROOT/$QUEUE_ID.log"
@@ -60,7 +85,7 @@ if (( ! WORKER )); then
     QUEUE_EXIT="$LOG_ROOT/$QUEUE_ID.exit_code"
     QUEUE_PID_FILE="$LOG_ROOT/$QUEUE_ID.pid"
     (set -o noclobber; : > "$QUEUE_LOG")
-    export QUEUE_ID QUEUE_LOG QUEUE_STATUS QUEUE_EXIT CONTINUE_ON_ERROR
+    export QUEUE_ID QUEUE_LOG QUEUE_STATUS QUEUE_EXIT CONTINUE_ON_ERROR QUEUE_MODE
     nohup bash "$SCRIPT_PATH" --worker "$FAMILY" "$@" >> "$QUEUE_LOG" 2>&1 < /dev/null &
     QUEUE_PID=$!
     (set -o noclobber; printf '%s\n' "$QUEUE_PID" > "$QUEUE_PID_FILE")
@@ -71,6 +96,7 @@ if (( ! WORKER )); then
 fi
 # 内部入口只接受外层创建的路径；不是日常启动参数。
 : "${QUEUE_ID:?internal worker}" "${QUEUE_LOG:?internal worker}" "${QUEUE_STATUS:?internal worker}" "${QUEUE_EXIT:?internal worker}"
+flock -n 9 || { echo "Queue lock missing" >&2; exit 73; }
 export CASCADE_QUEUE_ID="$QUEUE_ID"
 ACTIVE_PID=""
 ACTIVE_SEED=""
@@ -93,24 +119,43 @@ stop_queue() {
     exit 143
 }
 trap stop_queue TERM INT
-echo "[QUEUE] family=$FAMILY dataset=${DATASET_NAME:-default} seeds=$*"
+echo "[QUEUE] mode=$QUEUE_MODE family=$FAMILY dataset=${DATASET_NAME:-default} seeds=$*"
 echo "[QUEUE] launcher=$LAUNCHER gpu=${CUDA_DEVICE:-0} continue_on_error=$CONTINUE_ON_ERROR"
 printf '[QUEUE] RUN_PURPOSE=%s\n' "${RUN_PURPOSE:-unspecified}"
 FAILED=()
+# 一个阶段必须等到实际Python退出才返回；独立进程组便于取消，日志receipt唯一对应本次运行。
+run_stage() {
+    local phase="$1" seed="$2" receipt="$3" source="${4:-}" rc
+    echo "[QUEUE] PHASE_START phase=$phase seed=$seed"
+    record_status "$seed" "${phase^^}_STARTED" ""
+    if [[ "$phase" == train ]]; then
+        SEED="$seed" CASCADE_QUEUE_WAIT=1 CASCADE_QUEUE_LOG_RECEIPT="$receipt" setsid bash "$LAUNCHER" &
+    else
+        SEED="$seed" CASCADE_QUEUE_WAIT=1 CASCADE_QUEUE_LOG_RECEIPT="$receipt" setsid python3 "$PROJECT_DIR/tools/seed_queue_test.py" "$FAMILY" "$seed" "$source" "$QUEUE_MODE" "$TEST_LAUNCHER" &
+    fi
+    ACTIVE_PID=$!
+    if wait "$ACTIVE_PID"; then rc=0; else rc=$?; fi
+    ACTIVE_PID=""
+    record_status "$seed" "${phase^^}_EXIT" "$rc"
+    echo "[QUEUE] PHASE_EXIT phase=$phase seed=$seed exit_code=$rc"
+    return "$rc"
+}
 for seed in "$@"; do
     ACTIVE_SEED="$seed"
     record_status "$seed" STARTED ""
     echo "[QUEUE] START seed=$seed time=$(date '+%F %T')"
-    # 复用单次训练脚本；CASCADE_QUEUE_WAIT只改变启动器的等待行为，不修改任何Python参数。
-    # 单独子Shell继承同一组环境变量，每次仅SEED不同；wait等待真正训练退出而非nohup启动成功。
-    SEED="$seed" CASCADE_QUEUE_WAIT=1 setsid bash "$LAUNCHER" &
-    ACTIVE_PID=$!
-    if wait "$ACTIVE_PID"; then
-        status=0
-    else
-        status=$?
+    status=0
+    train_receipt="$LOG_ROOT/$QUEUE_ID.seed_${seed}.train_log"
+    test_receipt="$LOG_ROOT/$QUEUE_ID.seed_${seed}.test_log"
+    if [[ "$QUEUE_MODE" != test ]]; then
+        run_stage train "$seed" "$train_receipt" || status=$?
     fi
-    ACTIVE_PID=""
+    # 训练失败不测试；测试失败按同一失败策略处理。每个seed两阶段完成才标记COMPLETED。
+    if (( status == 0 )) && [[ "$QUEUE_MODE" != train ]]; then
+        source="$train_receipt"
+        if [[ "$QUEUE_MODE" == test ]]; then source="$CHECKPOINT_MAP"; fi
+        run_stage test "$seed" "$test_receipt" "$source" || status=$?
+    fi
     ACTIVE_SEED=""
     if (( status == 0 )); then
         record_status "$seed" COMPLETED 0

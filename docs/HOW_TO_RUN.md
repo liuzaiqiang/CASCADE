@@ -31,7 +31,7 @@ python -m tools.preflight --task acdc --batch 12 --device cuda
 以上仅覆盖PVT-CASCADE变体；ACDC默认TransCASCADE不能据此判为通过。显存不足应明确调整配置并重新测量，不要自动改batch。--synthetic-no-pretrain 仅用于合成调试，不得用于正式复现。测试脚本已阻止 Synapse 冒烟权重进入正式测试。
 
 ## 后台任务管理
-启动器只负责提交后台任务，返回不代表训练成功。启动后若程序退出，查看日志中的异常；1秒内退出的错误会尽量由启动器报告退出码，后续异步退出没有单独的退出码文件。PID 文件保留历史记录，不能仅凭文件存在判断进程仍在运行。
+启动器只负责提交后台任务，返回不代表训练成功。启动后若程序退出，查看日志中的异常；立即退出的错误会尽量由启动器报告退出码（无固定sleep），后续异步退出没有单独的退出码文件。PID 文件保留历史记录，不能仅凭文件存在判断进程仍在运行。
 ```bash
 # 使用启动时打印的实际路径和 PID
 ls -lt logs/*.log logs/*.pid
@@ -64,7 +64,7 @@ CONDA_BASE= CONDA_ENV_PREFIX= bash sh/start_train_synapse.sh
 六个训练/测试入口顶部均提供可修改的Conda路径默认值（/home/mlf/anaconda3及其envs/cascade），launch.sh执行真正激活；外部变量优先。安装脚本仍用于创建新环境，不强制激活待创建环境。
 
 ## 同模型多种子连续训练
-参考EMCAD sh/run_seed_queue.sh；CASCADE现有wrapper使用exec，不能source后直接wait，因此新增内部CASCADE_QUEUE_WAIT模式，默认单次启动行为不变。队列复用对应start_train脚本，仅逐次设置SEED，等待实际Python退出才启动下一个seed。整条队列默认nohup后台运行；不自动执行独立测试脚本或选取测试最佳种子。Synapse Top-N保持原样；ACDC、Polyp不新增Top-N。
+参考EMCAD sh/run_seed_queue.sh；CASCADE现有wrapper使用exec，不能source后直接wait，因此新增内部CASCADE_QUEUE_WAIT模式，默认单次启动行为不变。队列复用对应start_train脚本，仅逐次设置SEED，等待实际Python退出才启动下一个seed。整条队列默认nohup后台运行；默认QUEUE_MODE=train仅训练；可选train-test依次训练与独立测试，或test执行显式权重的测试队列；不按测试指标挑选种子。Synapse Top-N保持原样；ACDC、Polyp不新增Top-N。
 
 ```bash
 bash sh/run_seed_queue.sh synapse 2222 3407 5678
@@ -74,6 +74,19 @@ CUDA_DEVICE=1 MODEL_VARIANT=PVT-CASCADE bash sh/run_seed_queue.sh acdc 2222 3407
 CONTINUE_ON_ERROR=1 bash sh/run_seed_queue.sh synapse 2222 3407 5678
 CONDA_BASE=/root/miniconda3 CONDA_ENV_PREFIX=/root/miniconda3/envs/cascade bash sh/run_seed_queue.sh synapse 2222 3407
 ```
-所有种子必须是0..4294967295的非负十进制整数（不带前导零），队列内不允许重复。队列参数仅接受数据集类型和种子列表；其他配置使用已有环境变量或修改所选启动器，避免附加--seed覆盖实际队列种子。默认首个失败即停止，CONTINUE_ON_ERROR=1继续其余seed但最终返回非零状态。logs/seed_queue_*.log、.pid、.status.tsv、.exit_code记录队列状态；单次日志仍独立，队列内已实际启动的Python进程正常退出或报错退出后还生成对应.exit_code；启动前预检失败或强制终止时以队列状态和日志为准。模型目录沿用已有seed层与时间戳，互不覆盖。终止队列使用启动时打印的QUEUE_PID（先核对PID身份），kill -TERM PID会通知当前训练进程组并停止后续种子；SIGKILL无法触发清理或写最终退出码。不同队列不做GPU互斥，避免在同一张卡上意外启动多条队列。真实训练和服务器环境仍须单独验收。
+所有种子必须是0..4294967295的非负十进制整数（不带前导零），队列内不允许重复。队列参数仅接受数据集类型和种子列表；其他配置使用已有环境变量或修改所选启动器，避免附加--seed覆盖实际队列种子。默认首个失败即停止，CONTINUE_ON_ERROR=1继续其余seed但最终返回非零状态。logs/seed_queue_*.log、.pid、.status.tsv、.exit_code记录队列状态；单次日志仍独立，队列内已实际启动的Python进程正常退出或报错退出后还生成对应.exit_code；启动前预检失败或强制终止时以队列状态和日志为准。模型目录沿用已有seed层与时间戳，互不覆盖。终止队列使用启动时打印的QUEUE_PID（先核对PID身份），kill -TERM PID会通知当前训练进程组并停止后续种子；SIGKILL无法触发清理或写最终退出码。同一Linux用户在同一服务器上的CASCADE队列按物理GPU编号flock互斥（包括其他CASCADE项目副本），不同卡允许并行。此锁不约束手工单次任务、其他用户或其他项目。真实训练和服务器环境仍须单独验收。
 
 回归测试（Linux，仅模拟Python训练进程，不读取真实数据、不使用GPU）：`python -m unittest discover -s tests -p test_seed_queue.py`。
+
+### 训练与测试连续队列（新）
+```bash
+# 默认只训练，与EMCAD原队列一致
+bash sh/run_seed_queue.sh synapse 2222 3407 5678
+# 每个seed先训练，再独立测试，测试退出后才运行下一个seed
+QUEUE_MODE=train-test CUDA_DEVICE=0 bash sh/run_seed_queue.sh synapse 2222 3407 5678
+QUEUE_MODE=train-test CUDA_DEVICE=1 bash sh/run_seed_queue.sh acdc 2222 3407
+DATASET_NAME=ColonDB QUEUE_MODE=train-test bash sh/run_seed_queue.sh polyp 2222 3407
+# 纯测试：每行seed<TAB>绝对权重路径（无表头，支持#注释），必须与config.json中的seed一致
+QUEUE_MODE=test CHECKPOINT_MAP=/absolute/checkpoints.tsv bash sh/run_seed_queue.sh synapse 2222 3407
+```
+train-test按当前训练日志唯一RUN_OUTPUT和config.json定位权重：Synapse Top-N开启时取现存manifest第一名，关闭时best.pth；ACDC best.pth；Polyp PolypPVT-CASCADE.pth。没有候选或权重缺失直接失败，不扫描其他实验、不重新按测试结果排名、不回退到last。测试参数从训练配置恢复，Polyp按已有标准数据目录和独立输出位置执行。冒烟模式不能进入正式测试队列。测试阶段仍复用现有start_test入口、Conda/CUDA预检、nohup、独立PID/log和真实wait。队列状态记录TRAIN_STARTED/TRAIN_EXIT/TEST_STARTED/TEST_EXIT及整个seed状态，训练失败不测试；测试失败按CONTINUE_ON_ERROR处理。单次启动没有固定sleep；启动前同步预检仍需实际耗时。

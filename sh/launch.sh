@@ -8,10 +8,9 @@ FAMILY="${2:?synapse, acdc or polyp}"
 shift 2
 # 先拒绝非法阶段，避免误入测试分支或者在后台执行非预期命令。
 [[ "$MODE" == train || "$MODE" == test ]] || { echo "Unsupported mode: $MODE" >&2; exit 2; }
-# 内部队列等待模式：仅训练允许。单次启动默认0，仍保持原有nohup后台行为。
+# 内部队列等待模式：训练和测试均可使用。单次启动默认0，仍保持原有nohup后台行为。
 CASCADE_QUEUE_WAIT="${CASCADE_QUEUE_WAIT:-0}"
 [[ "$CASCADE_QUEUE_WAIT" =~ ^[01]$ ]] || { echo "Invalid CASCADE_QUEUE_WAIT" >&2; exit 2; }
-[[ "$CASCADE_QUEUE_WAIT" == 0 || "$MODE" == train ]] || { echo "Queue wait is training only" >&2; exit 2; }
 # 项目根作为路径锚点，而不是终端当前目录；与EMCAD共享资产的四级相对规则一致。
 PROJECT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$PROJECT_DIR"
@@ -134,6 +133,10 @@ export RUN_ID
 # 使用 noclobber 创建日志：即便极端情况下出现重复运行标识，也拒绝覆盖原有日志。
 (set -o noclobber; : > "$LOG_FILE")
 printf 'LOG_FILE=%s\n' "$LOG_FILE"
+# 每个队列阶段独立记录本次日志路径；不扫描latest文件，避免混用其他实验。
+if [[ "$CASCADE_QUEUE_WAIT" == 1 && -n "${CASCADE_QUEUE_LOG_RECEIPT:-}" ]]; then
+  (set -o noclobber; printf '%s\n' "$LOG_FILE" > "$CASCADE_QUEUE_LOG_RECEIPT")
+fi
 {
  printf 'RUN_ID=%s\nDATA_ROOT=%s\nPRETRAINED_ROOT=%s\nCUDA_VISIBLE_DEVICES=%s\n' "$RUN_ID" "$DATA_ROOT" "$PRETRAINED_ROOT" "$CUDA_VISIBLE_DEVICES"
  printf 'CONDA_BASE=%s\nCONDA_ENV_PREFIX=%s\nCONDA_PREFIX=%s\nPYTHON_BIN=%s\n' "$CONDA_BASE" "$CONDA_ENV_PREFIX" "${CONDA_PREFIX:-}" "$(command -v "$PYTHON_BIN")"
@@ -166,12 +169,11 @@ if [[ "$CASCADE_QUEUE_WAIT" == 1 ]]; then
     status=$?
   fi
   printf '%s\n' "$status" > "$LOG_DIR/$RUN_ID.exit_code"
-  printf '[INFO] TRAIN_EXIT_CODE=%s\n' "$status" >> "$LOG_FILE"
-  printf 'TRAIN_EXIT_CODE=%s\n' "$status"
+  printf '[INFO] TASK_EXIT_CODE=%s\n' "$status" >> "$LOG_FILE"
+  printf 'TASK_EXIT_CODE=%s\n' "$status"
   exit "$status"
 fi
-# 短暂检测立即退出的启动错误；不等待完整训练，也不把进程存活等同于模型验收通过。
-sleep 1
+# 不再固定sleep 1；只做即时进程检查，完成后台提交后立即返回终端。
 if ! kill -0 "$PID" 2>/dev/null; then
   if wait "$PID"; then
     printf '[INFO] Process already completed successfully. PID=%s\n' "$PID"

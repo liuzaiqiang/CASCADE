@@ -1,8 +1,12 @@
 #!/usr/bin/env bash
-# 使用统一入口；本文件只选择任务和阶段，其他参数由环境变量或追加的Python参数显式控制。
-# "$@"保证用户传入的路径或值保留原来的参数边界；不使用eval，不拼接未经引用的命令。
-# CHECKPOINT显式指向训练产物PolypPVT-CASCADE.pth；DATASET_NAME与IMG_SIZE匹配训练。测试读取该数据集test目录；OUTPUT_DIR可覆盖独立预测输出根目录。保存最终参与指标计算的二值预测，而不是仅存软概率。作者逐图Min-Max仍保留，与统一指标实现的差异须在正式论文前处理。
-# 通用环境参数见launch.sh；所有参数传递和日志以实际命令行打印内容为准。
-# 默认由 launch.sh 使用 nohup 启动后台 Python 进程，脚本返回后无需保持 SSH 连接；PID 和日志路径由统一启动器打印。
+# 统一入口默认后台执行。此文件只负责阶段和任务，真正的参数组装位于launch.sh，避免六处默认值漂移。
+# CUDA_DEVICE：物理GPU编号，默认0。CUDA_VISIBLE_DEVICES限制可见卡，Python中的cuda:0表示映射后的第一张卡，不一定是物理0。双卡服务器同时启动不同实验应显式指定0或1，不能把显存大小简单相加。
+# CONDA_BASE / CONDA_ENV_PREFIX：两者同时指定时，统一启动器source已有conda.sh并激活目标环境；否则沿用终端当前环境。建议先conda activate cascade，避免误用EMCAD依赖或系统Python。
+# PYTHON_BIN：默认python；可指定环境中的绝对解释器路径。DATA_ROOT、PRETRAINED_ROOT分别覆盖公共数据和编码器权重根，默认都从项目根上四级定位。PRETRAINED_WEIGHT仅训练时覆盖具体编码器权重；测试仅加载完整分割checkpoint。
+# 输出目录由Python实际解析参数生成，日志、PID集中在项目根logs/；追加的命令行参数优先于默认参数。不要根据日志文件名判断覆盖后的真实参数，以COMMAND与config.json为准。
+# DATASET_NAME默认ColonDB，可明确替换其他具有train/val/test目录的息肉数据集；POLYP_ROOT默认共享data/polyp/target，具体数据目录由名称拼接。IMG_SIZE默认352，BATCH_SIZE默认16，MAX_EPOCHS默认100，BASE_LR默认0.0001，SEED默认2222，NUM_WORKERS默认4。
+# 原作者训练采用0.75、1.0、1.25三个尺度，每尺度一次参数更新，batch数量不能直接等同于单尺度模型的优化器更新次数。优化器默认AdamW，可以追加--optimizer SGD；训练按独立val选best，不等同于论文外部泛化协议。
+# CHECKPOINT：显式给出本次要评价的完整分割权重；禁止自动挑选最新或最优实验，以避免把其他超参数的模型误作本次结果。测试尺寸、模型变体必须和训练config.json一致。OUTPUT_DIR可在Polyp测试中覆盖预测保存目录。
+# set -euo pipefail：未处理命令失败、未定义变量或管道失败立即退出；exec替换当前包装Shell，所有附加参数按原样转交，不使用eval。
 set -euo pipefail
 exec bash "$(dirname "${BASH_SOURCE[0]}")/launch.sh" test polyp "$@"

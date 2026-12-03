@@ -3,3 +3,6 @@
 
 ## 后台启动适配
 七个 Shell 文件统一默认后台执行，launch.sh 同步 CUDA 预检后使用 nohup 直接启动 Python，记录真实 PID、独立 RUN_ID 和项目根 logs/ 日志；追加简短启动检查。未修改网络、训练超参数、数据划分或权重目录。未启动真实训练/测试。
+
+## 补充需求修订
+按原作者README与trainer.py恢复Synapse 18/12及test_vol选best机制，移除强制独立valid_vol。历史记录中的独立验证要求已被本节取代。公共预处理和格式转换默认路径迁移至上四级共享根；训练输出仍在项目内，追加encoder、optimizer和TransCASCADE特有skip/vitpatch层。六个入口和统一启动器继续nohup后台运行；新增install_cascade.sh、兼容依赖清单、安装日志和运行时验证。整仓逐行200字注释未完成，真实服务器测试未执行。

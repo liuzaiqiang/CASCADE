@@ -3,7 +3,7 @@
 |检查|原始实现|处理|等级|
 |---|---|---|---|
 |Synapse模型|train_synapse.py默认TransCASCADE|显式变体，PVT作为本任务默认|P1|
-|Synapse划分|trainer.py每轮test_vol|要求独立valid_vol、患者互斥|P0|
+|Synapse划分|trainer.py每轮test_vol|恢复作者18/12协议、train/test病例互斥；记录test_vol用于选权重|协议差异|
 |标签|dataset_synapse.py删除5、11映射5|公共9类不转换|P0|
 |训练状态|trainer.py验证后下一轮无train()|每轮恢复train|P0|
 |空掩膜|utils/utils.py空GT非空预测Dice=1|改0，未定义距离NaN|P0|

@@ -120,6 +120,8 @@ if __name__ == "__main__":
     from datetime import datetime
     test_save_path = os.path.join(snapshot_path, 'evaluations', datetime.now().strftime('%Y%m%d%H%M%S%f'))
     os.makedirs(test_save_path, exist_ok=False)
+    from lib.experiment_paths import record
+    record(test_save_path, args, phase='test', family='acdc', checkpoint=snapshot)
     logging.basicConfig(filename=os.path.join(test_save_path, "test.log"), level=logging.INFO, format='[%(asctime)s.%(msecs)03d] %(message)s', datefmt='%H:%M:%S')
     logging.getLogger().addHandler(logging.StreamHandler(sys.stdout))
     logging.info(str(args))

@@ -116,7 +116,9 @@ if __name__ == "__main__":
                             encoder='pvt_v2_b2' if args.model_variant == 'PVT-CASCADE' else args.vit_name,
                             n_skip=args.n_skip if args.model_variant == 'TransCASCADE' else None,
                             patch_size=args.vit_patches_size if args.model_variant == 'TransCASCADE' else None)
-    record(snapshot_path, args)
+    from lib.project_paths import PVT_WEIGHT
+    actual_pretrained = args.pretrained_weight or (PVT_WEIGHT if args.model_variant == 'PVT-CASCADE' else CONFIGS_ViT_seg[args.vit_name].pretrained_path)
+    record(snapshot_path, args, family='synapse', pretrained=actual_pretrained)
     print("RUN_OUTPUT:", snapshot_path, flush=True)
     config_vit = CONFIGS_ViT_seg[args.vit_name]
     config_vit.n_classes = args.num_classes

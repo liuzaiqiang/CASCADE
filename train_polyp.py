@@ -213,7 +213,8 @@ if __name__ == '__main__':
     from lib.polyp_splits import check_polyp_splits
     check_polyp_splits(opt.train_path, opt.val_path)
     opt.train_save = os.path.join(reserve('Polyp', opt.dataset_name, 'PVT-CASCADE', opt.img_size, opt.batchsize, opt.epoch, opt.lr, opt.seed, opt.train_save, encoder='pvt_v2_b2', optimizer=opt.optimizer), '')
-    record(opt.train_save, opt)
+    from lib.project_paths import PVT_WEIGHT
+    record(opt.train_save, opt, family='polyp', pretrained=opt.pretrained_weight or PVT_WEIGHT)
     print('RUN_OUTPUT:', opt.train_save, flush=True)
     logging.basicConfig(filename=os.path.join(opt.train_save, 'train_log_'+model_name+'.log'),
                         format='[%(asctime)s-%(filename)s-%(levelname)s:%(message)s]',
@@ -240,6 +241,10 @@ if __name__ == '__main__':
     train_loader = get_loader(image_root, gt_root, batchsize=opt.batchsize, trainsize=opt.img_size,
                               augmentation=opt.augmentation, num_workers=opt.num_workers)
     total_step = len(train_loader)
+    from lib.experiment_paths import record_model_runtime
+    record_model_runtime(opt.train_save, model, optimizer=optimizer, loaders={'train': train_loader},
+                         details={'selection_split': 'val', 'training_scales': [0.75, 1.0, 1.25],
+                                  'model_variant': 'PVT-CASCADE'})
 
     print("#" * 20, "Start Training", "#" * 20)
 

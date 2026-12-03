@@ -92,3 +92,6 @@ QUEUE_MODE=test CHECKPOINT_MAP=/absolute/checkpoints.tsv bash sh/run_seed_queue.
 train-test按当前训练日志唯一RUN_OUTPUT和config.json定位权重：Synapse Top-N开启时取现存manifest第一名，关闭时best.pth；ACDC best.pth；Polyp PolypPVT-CASCADE.pth。没有候选或权重缺失直接失败，不扫描其他实验、不重新按测试结果排名、不回退到last。测试参数从训练配置恢复，Polyp按已有标准数据目录和独立输出位置执行。冒烟模式不能进入正式测试队列。测试阶段仍复用现有start_test入口、Conda/CUDA预检、nohup、独立PID/log和真实wait。队列状态记录TRAIN_STARTED/TRAIN_EXIT/TEST_STARTED/TEST_EXIT及整个seed状态，训练失败不测试；测试失败按CONTINUE_ON_ERROR处理。单次启动没有固定sleep；启动前同步预检仍需实际耗时。
 
 重复种子示例：`bash sh/run_seed_queue.sh synapse 2222 2222 3407 2222`；也支持 `QUEUE_MODE=train-test` 和 `QUEUE_MODE=test`。不去重、不改种子值、不继承前一次训练权重。相同种子重复运行属于同种子复测，并非不同随机种子统计。
+
+## 实验溯源与启动参数记录
+启动器向终端与独立logs日志同时输出实际COMMAND、环境路径、GPU及队列标识；Python训练入口打印并在权重同目录独占写入完整config.json（原顶层参数不变，新增_provenance）；其中包含实际解析参数、代码提交/分支/已跟踪修改状态、时间、PID、主机、解释器、PyTorch/CUDA/cuDNN与常用依赖版本、GPU信息、启动日志/PID绝对路径、实际预训练权重和可选初始化checkpoint的路径/大小/SHA256、数据根和实际使用的列表SHA256及样本数。只读取文件，不修改数据，不记录完整环境或凭据。model_runtime.json在模型、优化器、loader构建后记录实际参数量、可训练参数量、优化器默认值及参数组、实际loader参数和样本数；不额外前向、不统计FLOPs、不改变随机序列。独立测试在自己的结果目录写test_config.json并记录checkpoint与训练config身份；Polyp在具体数据集子目录写入。启动在配置写入前失败时仍以Shell日志为准。历史权重不会被回填推测信息。Git状态只覆盖已跟踪文件，数据列表哈希不等于整个数据集内容哈希；预训练及测试权重哈希会带来一次顺序读取开销。直接Python运行同样记录config但无Shell日志/PID路径。

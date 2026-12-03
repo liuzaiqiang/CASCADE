@@ -130,6 +130,8 @@ RUN_ID="${MODE}_${FAMILY}_${DATASET_NAME:-$FAMILY}_${VARIANT}_img${IMG_SIZE}_bs$
 LOG_FILE="$LOG_DIR/$RUN_ID.log"
 PID_FILE="$LOG_DIR/$RUN_ID.pid"
 export RUN_ID
+# 将绝对日志和PID路径传给Python，权重目录config.json可直接追溯启动日志。
+export CASCADE_LOG_FILE="$LOG_FILE" CASCADE_PID_FILE="$PID_FILE"
 # 使用 noclobber 创建日志：即便极端情况下出现重复运行标识，也拒绝覆盖原有日志。
 (set -o noclobber; : > "$LOG_FILE")
 printf 'LOG_FILE=%s\n' "$LOG_FILE"
@@ -142,7 +144,7 @@ fi
  printf 'CONDA_BASE=%s\nCONDA_ENV_PREFIX=%s\nCONDA_PREFIX=%s\nPYTHON_BIN=%s\n' "$CONDA_BASE" "$CONDA_ENV_PREFIX" "${CONDA_PREFIX:-}" "$(command -v "$PYTHON_BIN")"
  printf 'QUEUE_ID=%s\nQUEUE_ITEM=%s\nQUEUE_ITEM_STAMP=%s\nRUN_PURPOSE=%s\n' "${CASCADE_QUEUE_ID:-}" "${CASCADE_QUEUE_ITEM:-}" "${CASCADE_QUEUE_ITEM_STAMP:-}" "${RUN_PURPOSE:-}"
  printf 'COMMAND:'; printf ' %q' "$PYTHON_BIN" -u "$ENTRY" "${COMMON[@]}" "${ARGS[@]}" "$@"; printf '\n'
-} >> "$LOG_FILE"
+} | tee -a "$LOG_FILE"
 # CUDA 预检不在后台执行：缺少 PyTorch/CUDA 时，立即显示错误并返回非零退出码。
 if "$PYTHON_BIN" -c 'import torch; print(torch.__version__); assert torch.cuda.is_available(), "CUDA required"' >> "$LOG_FILE" 2>&1; then
   printf '[INFO] CUDA preflight passed\n' >> "$LOG_FILE"

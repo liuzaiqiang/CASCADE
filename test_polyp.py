@@ -38,6 +38,8 @@ if __name__ == '__main__':
         save_path = os.path.join(opt.output_dir, _data_name, '')
 
         os.makedirs(save_path, exist_ok=False)
+        from lib.experiment_paths import record
+        record(save_path, opt, phase='test', family='polyp', checkpoint=opt.pth_path)
         
         print('Evaluating ' + data_path)
         

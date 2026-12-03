@@ -139,6 +139,10 @@ def trainer_synapse(args, model, snapshot_path):
 
     #optimizer = optim.SGD(model.parameters(), lr=base_lr, momentum=0.9, weight_decay=0.0001)
     optimizer = optim.AdamW(model.parameters(), lr=base_lr, weight_decay=0.0001)
+    from lib.experiment_paths import record_model_runtime
+    record_model_runtime(snapshot_path, model, optimizer=optimizer, loaders={'train': trainloader},
+                         details={'selection_split': 'test_vol', 'selection_cases': 12,
+                                  'loss': 'sum of four heads: 0.3 CE + 0.7 Dice'})
     writer = SummaryWriter(snapshot_path + '/log')
     iter_num = 0
     max_epoch = args.max_epochs

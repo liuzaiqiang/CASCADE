@@ -76,7 +76,9 @@ snapshot_path = reserve("ACDC", "ACDC", args.model_variant, args.img_size, args.
                         encoder='pvt_v2_b2' if args.model_variant == 'PVT-CASCADE' else args.vit_name,
                         n_skip=args.n_skip if args.model_variant == 'TransCASCADE' else None,
                         patch_size=args.vit_patches_size if args.model_variant == 'TransCASCADE' else None)
-record(snapshot_path, args)
+from lib.project_paths import PVT_WEIGHT
+actual_pretrained = args.pretrained_weight or (PVT_WEIGHT if args.model_variant == 'PVT-CASCADE' else config_vit.pretrained_path)
+record(snapshot_path, args, family='acdc', pretrained=actual_pretrained, checkpoint=args.checkpoint)
 print("RUN_OUTPUT:", snapshot_path, flush=True)
 
 if args.vit_name.find('R50') != -1:
@@ -126,6 +128,10 @@ logging.basicConfig(filename=snapshot_path + "/log.txt", level=logging.INFO,
 max_iterations = args.max_epochs * len(Train_loader)
 base_lr = args.lr
 optimizer = optim.AdamW(net.parameters(), lr=base_lr, weight_decay=0.0001)
+from lib.experiment_paths import record_model_runtime
+record_model_runtime(snapshot_path, net, optimizer=optimizer,
+                     loaders={'train': Train_loader, 'valid': valloader},
+                     details={'selection_split': 'valid', 'loss': 'four-head CE/Dice'})
 #optimizer = optim.SGD(net.parameters(), lr=base_lr, momentum=0.9, weight_decay=0.0001)
 
 @torch.no_grad()

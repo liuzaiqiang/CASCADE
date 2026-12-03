@@ -174,6 +174,8 @@ if __name__ == "__main__":
         raise ValueError('Limited case evaluation is not a full author-protocol test')
     test_save_path = args.output_dir or os.path.join(snapshot_path, 'evaluations', args.eval_split + '_' + datetime.now().strftime('%Y%m%d%H%M%S%f'))
     os.makedirs(test_save_path, exist_ok=False)
+    from lib.experiment_paths import record
+    record(test_save_path, args, phase='test', family='synapse', checkpoint=snapshot)
     logging.basicConfig(filename=os.path.join(test_save_path, "test.log"), level=logging.INFO, format='[%(asctime)s.%(msecs)03d] %(message)s', datefmt='%H:%M:%S')
     logging.getLogger().addHandler(logging.StreamHandler(sys.stdout))
     logging.info(str(args))

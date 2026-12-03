@@ -1,0 +1,88 @@
+#!/usr/bin/env bash
+# CASCADE统一启动器：所有训练/测试入口只通过此处传递实际参数。默认前台运行，退出码真实可见；不自行启动长训练。
+set -euo pipefail
+MODE="${1:?train or test}"
+FAMILY="${2:?synapse, acdc or polyp}"
+shift 2
+# 项目根作为路径锚点，而不是终端当前目录；与EMCAD共享资产的四级相对规则一致。
+PROJECT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+cd "$PROJECT_DIR"
+# DATA_ROOT为公共数据总目录。可从环境变量覆盖，不能把同一数据复制到各模型工程。
+export DATA_ROOT="${DATA_ROOT:-$(realpath -m "$PROJECT_DIR/../../../../data")}"
+# PRETRAINED_ROOT为独立公共预训练目录；不是训练产物model_pth。模型内部默认从这里读取PVT或ViT权重。
+export PRETRAINED_ROOT="${PRETRAINED_ROOT:-$(realpath -m "$PROJECT_DIR/../../../../pretrained_pth")}"
+# 可用已激活环境，也可显式给出Conda安装目录和环境前缀；二者同时设置时才激活。
+if [[ -n "${CONDA_BASE:-}" || -n "${CONDA_ENV_PREFIX:-}" ]]; then
+  : "${CONDA_BASE:?set CONDA_BASE}" "${CONDA_ENV_PREFIX:?set CONDA_ENV_PREFIX}"
+  source "$CONDA_BASE/etc/profile.d/conda.sh"
+  conda activate "$CONDA_ENV_PREFIX"
+fi
+# Python解释器可指向独立CASCADE环境；禁用用户site-packages以减少依赖串扰。
+export PYTHONNOUSERSITE=1
+PYTHON_BIN="${PYTHON_BIN:-python}"
+command -v "$PYTHON_BIN" >/dev/null
+# CUDA_DEVICE选择物理显卡；进入Python后可见设备编号从0重新编号，默认单卡。
+export CUDA_VISIBLE_DEVICES="${CUDA_DEVICE:-0}"
+# SEED控制初始化、数据增强及随机采样；同一实验的多个独立seed不能按测试最佳值挑选。
+SEED="${SEED:-2222}"
+# NUM_WORKERS只影响加载进程数量；Synapse默认沿用8，Polyp默认4。
+# 训练尺寸、batch、epoch、学习率分别沿用原作者对应入口，不机械复制EMCAD设置。
+case "$FAMILY" in
+ synapse)
+  VARIANT="${MODEL_VARIANT:-PVT-CASCADE}"
+  IMG_SIZE="${IMG_SIZE:-224}"; BATCH_SIZE="${BATCH_SIZE:-24}"; MAX_EPOCHS="${MAX_EPOCHS:-150}"; BASE_LR="${BASE_LR:-0.0001}"
+  NUM_WORKERS="${NUM_WORKERS:-8}"
+  COMMON=(--model_variant "$VARIANT" --img_size "$IMG_SIZE" --batch_size "$BATCH_SIZE" --max_epochs "$MAX_EPOCHS" --base_lr "$BASE_LR" --seed "$SEED")
+  if [[ "$MODE" == train ]]; then
+    # 独立验证集必须提前建立；缺失时失败，不自动用test_vol替代。
+    ENTRY=train_synapse.py
+    ARGS=(--num_workers "$NUM_WORKERS" --top_n "${TOP_N:-3}")
+    if [[ "${SMOKE_TEST:-0}" == 1 ]]; then
+      ARGS+=(--smoke_test --max_train_batches "${MAX_TRAIN_BATCHES:-2}" --max_valid_cases "${MAX_VALID_CASES:-1}")
+    fi
+  else
+    ENTRY=test_synapse.py
+    ARGS=(--checkpoint "${CHECKPOINT:?explicit checkpoint required}")
+    if [[ "${SAVE_PNG:-0}" == 1 ]]; then ARGS+=(--save_png); fi
+  fi
+  ;;
+ acdc)
+  VARIANT="${MODEL_VARIANT:-TransCASCADE}"
+  IMG_SIZE="${IMG_SIZE:-224}"; BATCH_SIZE="${BATCH_SIZE:-12}"; MAX_EPOCHS="${MAX_EPOCHS:-150}"; BASE_LR="${BASE_LR:-0.0001}"
+  COMMON=(--model_variant "$VARIANT" --img_size "$IMG_SIZE" --batch_size "$BATCH_SIZE" --max_epochs "$MAX_EPOCHS" --lr "$BASE_LR" --seed "$SEED")
+  if [[ "$MODE" == train ]]; then ENTRY=train_ACDC.py; ARGS=(); else ENTRY=test_ACDC.py; ARGS=(--checkpoint "${CHECKPOINT:?explicit checkpoint required}"); fi
+  ;;
+ polyp)
+  VARIANT=PVT-CASCADE
+  DATASET_NAME="${DATASET_NAME:-ColonDB}"
+  [[ "$DATASET_NAME" =~ ^[A-Za-z0-9_-]+$ ]]
+  IMG_SIZE="${IMG_SIZE:-352}"; BATCH_SIZE="${BATCH_SIZE:-16}"; MAX_EPOCHS="${MAX_EPOCHS:-100}"; BASE_LR="${BASE_LR:-0.0001}"
+  NUM_WORKERS="${NUM_WORKERS:-4}"
+  POLYP_ROOT="${POLYP_ROOT:-$DATA_ROOT/polyp/target}"
+  if [[ "$MODE" == train ]]; then
+    ENTRY=train_polyp.py
+    COMMON=(--dataset_name "$DATASET_NAME" --img_size "$IMG_SIZE" --batchsize "$BATCH_SIZE" --epoch "$MAX_EPOCHS" --lr "$BASE_LR" --seed "$SEED" --num_workers "$NUM_WORKERS")
+    ARGS=(--train_path "$POLYP_ROOT/$DATASET_NAME/train" --val_path "$POLYP_ROOT/$DATASET_NAME/val")
+  else
+    ENTRY=test_polyp.py
+    COMMON=(--dataset_name "$DATASET_NAME" --testsize "$IMG_SIZE" --data_root "$POLYP_ROOT")
+    ARGS=(--pth_path "${CHECKPOINT:?explicit checkpoint required}" --output_dir "${OUTPUT_DIR:-$PROJECT_DIR/predictions/$(date +%Y%m%d%H%M%S%N)}")
+  fi
+  ;;
+ *) echo "Unsupported family: $FAMILY" >&2; exit 2;;
+esac
+[[ "$MODE" == train || "$MODE" == test ]]
+# 测试不读取编码器预训练文件，只严格加载完整分割权重。
+if [[ "$MODE" == train && -n "${PRETRAINED_WEIGHT:-}" ]]; then ARGS+=(--pretrained_weight "$PRETRAINED_WEIGHT"); fi
+# 仅Synapse提供有限步数冒烟入口；其他入口不能假装支持该参数。
+if [[ "${SMOKE_TEST:-0}" == 1 && "$FAMILY" != synapse ]]; then echo "Smoke mode not implemented for $FAMILY" >&2; exit 2; fi
+# 所有参数原样打印，终端输出写到项目根logs，与EMCAD的日志位置一致。
+mkdir -p "$PROJECT_DIR/logs"
+LOG_FILE="$PROJECT_DIR/logs/${MODE}_${FAMILY}_${VARIANT}_img${IMG_SIZE}_bs${BATCH_SIZE}_lr${BASE_LR}_seed${SEED}_$(date +%Y%m%d%H%M%S%N).log"
+printf 'LOG_FILE=%s\n' "$LOG_FILE"
+{
+ printf 'DATA_ROOT=%s\nPRETRAINED_ROOT=%s\nCUDA_VISIBLE_DEVICES=%s\n' "$DATA_ROOT" "$PRETRAINED_ROOT" "$CUDA_VISIBLE_DEVICES"
+ printf 'COMMAND:'; printf ' %q' "$PYTHON_BIN" -u "$ENTRY" "${COMMON[@]}" "${ARGS[@]}" "$@"; printf '\n'
+ "$PYTHON_BIN" -c 'import torch; print(torch.__version__); assert torch.cuda.is_available(), "CUDA required"'
+ "$PYTHON_BIN" -u "$ENTRY" "${COMMON[@]}" "${ARGS[@]}" "$@"
+} 2>&1 | tee "$LOG_FILE"

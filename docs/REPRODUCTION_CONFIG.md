@@ -1,0 +1,7 @@
+# 复现配置（代码默认值，非真实运行记录）
+|任务|变体默认|尺寸|batch|epoch|LR|
+|---|---|---:|---:|---:|---:|
+|Synapse|PVT-CASCADE（用户比较目标，原入口TransCASCADE）|224|24|150|1e-4|
+|ACDC|TransCASCADE（可显式PVT）|224|12|150|1e-4|
+|Polyp/ColonDB|PVT-CASCADE|352|16|100|1e-4|
+多分类沿用作者四头各0.3 CE + 0.7 Dice、四项相加、AdamW、固定LR；二分类保留作者四头structure loss、多尺度0.75/1/1.25、clip 0.5、AdamW。不同模型不强制同一超参数。原作者论文WACV 2023、正式PDF的完整逐页审查未完成。原论文ColonDB为外部泛化比较，当前内部划分不能与其数值直接比较。测试距离现为网格单位，空掩膜距离NaN，不得称mm。预训练PVT严格检查键，分类头可例外；真实匹配率尚未测得。作者CalParams为THOP，尚未接入统一入口或完成覆盖率核查。

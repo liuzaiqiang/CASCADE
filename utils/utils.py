@@ -157,7 +157,7 @@ def calculate_dice_percase(pred, gt):
         return 0
 
 
-def test_single_volume(image, label, net, classes, patch_size=[256, 256], test_save_path=None, case=None, z_spacing=1):
+def test_single_volume(image, label, net, classes, patch_size=[256, 256], test_save_path=None, case=None, z_spacing=1, save_png=False):
     image, label = image.squeeze(0).cpu().detach().numpy(), label.squeeze(0).cpu().detach().numpy()
     if len(image.shape) == 3:
         prediction = np.zeros_like(label)
@@ -192,15 +192,28 @@ def test_single_volume(image, label, net, classes, patch_size=[256, 256], test_s
         metric_list.append(calculate_metric_percase(prediction == i, label == i))
 
     if test_save_path is not None:
-        img_itk = sitk.GetImageFromArray(image.astype(np.float32))
-        prd_itk = sitk.GetImageFromArray(prediction.astype(np.float32))
-        lab_itk = sitk.GetImageFromArray(label.astype(np.float32))
-        img_itk.SetSpacing((1, 1, z_spacing))
-        prd_itk.SetSpacing((1, 1, z_spacing))
-        lab_itk.SetSpacing((1, 1, z_spacing))
-        sitk.WriteImage(prd_itk, test_save_path + '/'+case + "_pred.nii.gz")
-        sitk.WriteImage(img_itk, test_save_path + '/'+ case + "_img.nii.gz")
-        sitk.WriteImage(lab_itk, test_save_path + '/'+ case + "_gt.nii.gz")
+        # NIfTI坐标仅为网格占位，并非原始物理空间；原始元数据尚待核实。
+        import os
+        for name, volume in (("pred", prediction), ("img", image), ("gt", label)):
+            itk = sitk.GetImageFromArray(volume.astype(np.float32, copy=False))
+            itk.SetSpacing((1, 1, z_spacing) if volume.ndim == 3 else (1, 1))
+            sitk.WriteImage(itk, os.path.join(test_save_path, case + "_" + name + ".nii.gz"))
+            del itk
+        if save_png and image.ndim == 3:
+            import matplotlib.pyplot as plt
+            import matplotlib.colors as mcolors
+            from segmentation_mask_overlay import overlay_masks
+            names = ['red', 'darkorange', 'yellow', 'forestgreen', 'blue', 'purple', 'magenta', 'cyan', 'deeppink', 'chocolate', 'olive', 'deepskyblue', 'darkviolet']
+            cmap = {k: mcolors.CSS4_COLORS[k] for k in sorted(mcolors.CSS4_COLORS) if k in names[:classes-1]}
+            organs = ['aorta', 'gallbladder', 'left kidney', 'right kidney', 'liver', 'pancreas', 'spleen', 'stomach']
+            for index in range(image.shape[0]):
+                for name, labels in (("gt", label[index]), ("pred", prediction[index])):
+                    fig = overlay_masks(image[index], [labels == i for i in range(1, classes)],
+                                        labels=organs if classes == 9 else [str(i) for i in range(1, classes)], colors=cmap, mask_alpha=0.5)
+                    try:
+                        fig.savefig(os.path.join(test_save_path, f"{case}_{index}_{name}.png"), bbox_inches="tight", dpi=300)
+                    finally:
+                        plt.close(fig)
     return metric_list
 
 def val_single_volume(image, label, net, classes, patch_size=[256, 256], test_save_path=None, case=None, z_spacing=1):

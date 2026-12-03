@@ -151,6 +151,14 @@ class test_dataset:
             transforms.Normalize([0.485, 0.456, 0.406],
                                  [0.229, 0.224, 0.225])])
         self.gt_transform = transforms.ToTensor()
+        if not self.images or len(self.images) != len(self.gts):
+            raise ValueError('Empty or unmatched polyp image/mask set')
+        for a, b in zip(self.images, self.gts):
+            if os.path.splitext(os.path.basename(a))[0] != os.path.splitext(os.path.basename(b))[0]:
+                raise ValueError('Image/mask ID mismatch: ' + a + ' / ' + b)
+            with Image.open(a) as im, Image.open(b) as gt:
+                if im.size != gt.size:
+                    raise ValueError('Image/mask size mismatch: ' + a)
         self.size = len(self.images)
         self.index = 0
 

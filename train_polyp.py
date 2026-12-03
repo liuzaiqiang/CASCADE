@@ -37,8 +37,8 @@ def test(model, path, dataset):
     image_root = '{}/images/'.format(data_path)
     gt_root = '{}/masks/'.format(data_path)
     model.eval()
-    num1 = len(os.listdir(gt_root))
     test_loader = test_dataset(image_root, gt_root, opt.img_size)
+    num1 = test_loader.size
     DSC = 0.0
     for i in range(num1):
         image, gt, name = test_loader.load_data()
@@ -123,20 +123,20 @@ def train(train_loader, model, optimizer, epoch, test_path, model_name = 'PVT-CA
     global dict_plot
    
     if (epoch + 1) % 1 == 0:
-    	total_dice = 0
-    	total_images = 0
-    	for dataset in ['validation']:
-    	    dataset_dice, n_images = test(model, test_path, dataset)
-    	    total_dice += (n_images*dataset_dice)
-    	    total_images += n_images
-    	    logging.info('epoch: {}, dataset: {}, dice: {}'.format(epoch, dataset, dataset_dice))
-    	    print(dataset, ': ', dataset_dice)
-    	    dict_plot[dataset].append(dataset_dice)
-    	meandice = total_dice/total_images
-    	dict_plot['test'].append(meandice)
-    	print('Validation dice score: {}'.format(meandice))
-    	logging.info('Validation dice score: {}'.format(meandice))
-    	if meandice > best:
+        total_dice = 0
+        total_images = 0
+        for dataset in ['validation']:
+            dataset_dice, n_images = test(model, test_path, dataset)
+            total_dice += (n_images*dataset_dice)
+            total_images += n_images
+            logging.info('epoch: {}, dataset: {}, dice: {}'.format(epoch, dataset, dataset_dice))
+            print(dataset, ': ', dataset_dice)
+            dict_plot[dataset].append(dataset_dice)
+        meandice = total_dice/total_images
+        dict_plot['test'].append(meandice)
+        print('Validation dice score: {}'.format(meandice))
+        logging.info('Validation dice score: {}'.format(meandice))
+        if meandice > best:
             print('##################### Dice score improved from {} to {}'.format(best, meandice))
             logging.info('##################### Dice score improved from {} to {}'.format(best, meandice))
             best = meandice
@@ -189,7 +189,16 @@ if __name__ == '__main__':
     parser.add_argument('--train_save', type=str,
                         default='./model_pth/'+model_name+'/')
 
+    parser.add_argument('--dataset_name', default='ColonDB')
+    parser.add_argument('--seed', type=int, default=2222)
+    parser.add_argument('--num_workers', type=int, default=4)
+    parser.add_argument('--pretrained_weight', default=None)
     opt = parser.parse_args()
+    import random
+    random.seed(opt.seed)
+    np.random.seed(opt.seed)
+    torch.manual_seed(opt.seed)
+    torch.cuda.manual_seed_all(opt.seed)
     from pathlib import Path
     if Path(opt.train_path).resolve() == Path(opt.val_path).resolve() or Path(opt.val_path).resolve().name.lower() not in ('val', 'valid', 'validation'):
         raise ValueError('Require distinct training and independent validation directories')
@@ -197,17 +206,20 @@ if __name__ == '__main__':
         for subdir in ('images', 'masks'):
             if not (Path(root) / subdir).is_dir():
                 raise FileNotFoundError(str(Path(root) / subdir))
-    opt.train_save = os.path.join(opt.train_save, '')
+    from lib.experiment_paths import reserve, record
+    opt.train_save = os.path.join(reserve('Polyp', opt.dataset_name, 'PVT-CASCADE', opt.img_size, opt.batchsize, opt.epoch, opt.lr, opt.seed, opt.train_save), '')
+    record(opt.train_save, opt)
+    print('RUN_OUTPUT:', opt.train_save, flush=True)
     logging.basicConfig(filename='train_log_'+model_name+'.log',
                         format='[%(asctime)s-%(filename)s-%(levelname)s:%(message)s]',
                         level=logging.INFO, filemode='a', datefmt='%Y-%m-%d %I:%M:%S %p')
 
     # ---- build models ----
     #torch.cuda.set_device(2)  # set your gpu device
-    model = PVT_CASCADE()
+    model = PVT_CASCADE(pretrained_path=opt.pretrained_weight)
     model.cuda()
-	
-    best = 0
+    
+    best = -1.0
 
     params = model.parameters()
 
@@ -221,7 +233,7 @@ if __name__ == '__main__':
     gt_root = '{}/masks/'.format(opt.train_path)
 
     train_loader = get_loader(image_root, gt_root, batchsize=opt.batchsize, trainsize=opt.img_size,
-                              augmentation=opt.augmentation)
+                              augmentation=opt.augmentation, num_workers=opt.num_workers)
     total_step = len(train_loader)
 
     print("#" * 20, "Start Training", "#" * 20)

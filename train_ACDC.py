@@ -47,6 +47,8 @@ parser.add_argument('--vit_name', type=str,
                     default='R50-ViT-B_16', help='select one vit model')
 parser.add_argument('--vit_patches_size', type=int,
                     default=16, help='vit_patches_size, default is 16')                    
+parser.add_argument('--model_variant', choices=['PVT-CASCADE','TransCASCADE'], default='TransCASCADE')
+parser.add_argument('--pretrained_weight', default=None)
 args = parser.parse_args()
 
 if not args.deterministic:
@@ -66,32 +68,23 @@ config_vit.n_classes = args.num_classes
 config_vit.n_skip = args.n_skip
 
 args.is_pretrain = True
-args.exp = 'TransCASCADE_' + str(args.img_size)
-snapshot_path = "{}/{}/{}".format(args.save_path, args.exp, 'TransCASCADE')
-snapshot_path = snapshot_path + '_pretrain' if args.is_pretrain else snapshot_path
-snapshot_path += '_' + args.vit_name
-snapshot_path = snapshot_path + '_skip' + str(args.n_skip)
-snapshot_path = snapshot_path + '_vitpatch' + str(args.vit_patches_size) if args.vit_patches_size!=16 else snapshot_path
-snapshot_path = snapshot_path + '_epo' +str(args.max_epochs) if args.max_epochs != 30 else snapshot_path
-snapshot_path = snapshot_path+'_bs'+str(args.batch_size)
-snapshot_path = snapshot_path + '_lr' + str(args.lr) if args.lr != 0.01 else snapshot_path
-snapshot_path = snapshot_path + '_'+str(args.img_size)
-snapshot_path = snapshot_path + '_s'+str(args.seed) if args.seed!=1234 else snapshot_path
+from lib.experiment_paths import reserve, record
+if args.n_gpu != 1 or args.num_classes != 4 or args.img_size % 32:
+    raise ValueError("ACDC requires single GPU, four classes, image size divisible by 32")
+args.exp = args.model_variant + '_' + str(args.img_size)
+snapshot_path = reserve("ACDC", "ACDC", args.model_variant, args.img_size, args.batch_size, args.max_epochs, args.lr, args.seed, args.save_path)
+record(snapshot_path, args)
+print("RUN_OUTPUT:", snapshot_path, flush=True)
 
-if not os.path.exists(snapshot_path):
-    os.makedirs(snapshot_path)
-
-args.test_save_dir = os.path.join(snapshot_path, args.test_save_dir)
-test_save_path = os.path.join(args.test_save_dir, args.exp)
-if not os.path.exists(test_save_path):
-    os.makedirs(test_save_path, exist_ok=True)
-        
-    
 if args.vit_name.find('R50') != -1:
     config_vit.patches.grid = (int(args.img_size / args.vit_patches_size), int(args.img_size / args.vit_patches_size))
 
-net = TransCASCADE(config_vit, img_size=args.img_size, num_classes=config_vit.n_classes).cuda() # model initialization for TransCASCADE
-net.load_from(weights=np.load(config_vit.pretrained_path))
+if args.model_variant == 'PVT-CASCADE':
+    net = PVT_CASCADE(n_class=args.num_classes, pretrained_path=args.pretrained_weight).cuda()
+else:
+    net = TransCASCADE(config_vit, img_size=args.img_size, num_classes=config_vit.n_classes).cuda()
+    with np.load(args.pretrained_weight or config_vit.pretrained_path, allow_pickle=False) as weights:
+        net.load_from(weights=weights)
 #net = PVT_CASCADE(n_class=config_vit.n_classes).cuda() # model initialization for PVT-CASCADE. comment above two lines if use PVT-CASCADE
 
 

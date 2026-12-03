@@ -45,6 +45,10 @@ parser.add_argument('--vit_patches_size', type=int, default=16, help='vit_patche
 parser.add_argument('--model_variant', choices=['PVT-CASCADE', 'TransCASCADE'], default='PVT-CASCADE')
 parser.add_argument('--pretrained_weight', default=None)
 parser.add_argument('--checkpoint', required=True)
+parser.add_argument('--eval_split', choices=['test_vol','valid_vol'], default='test_vol')
+parser.add_argument('--output_dir', default=None)
+parser.add_argument('--max_cases', type=int, default=0)
+parser.add_argument('--save_png', action='store_true')
 args = parser.parse_args()
 
 if(args.num_classes == 14):
@@ -55,19 +59,30 @@ else:
     classes = ['aorta', 'gallbladder', 'left kidney', 'right kidney', 'liver', 'pancreas', 'spleen', 'stomach']
 
 def inference(args, model, test_save_path=None):
-    db_test = args.Dataset(base_dir=args.volume_path, split="test_vol", list_dir=args.list_dir, nclass=args.num_classes)
+    db_test = args.Dataset(base_dir=args.volume_path, split=args.eval_split, list_dir=args.list_dir, nclass=args.num_classes)
     testloader = DataLoader(db_test, batch_size=1, shuffle=False, num_workers=1)
     logging.info("{} test iterations per epoch".format(len(testloader)))
     model.eval()
-    metric_list = 0.0
+    metric_list = []
+    rows = []
     for i_batch, sampled_batch in tqdm(enumerate(testloader)):
         h, w = sampled_batch["image"].size()[2:]
         image, label, case_name = sampled_batch["image"], sampled_batch["label"], sampled_batch['case_name'][0]
         metric_i = test_single_volume(image, label, model, classes=args.num_classes, patch_size=[args.img_size, args.img_size],
-                                      test_save_path=test_save_path, case=case_name, z_spacing=1)
-        metric_list += np.array(metric_i)
+                                      test_save_path=test_save_path, case=case_name, z_spacing=1, save_png=args.save_png)
+        metric_list.append(np.array(metric_i))
+        for organ, values in zip(classes, metric_i):
+            rows.append([case_name, organ, *values])
         logging.info('idx %d case %s mean_dice %f mean_hd95 %f, mean_jacard %f mean_asd %f' % (i_batch, case_name, np.mean(metric_i, axis=0)[0], np.mean(metric_i, axis=0)[1], np.mean(metric_i, axis=0)[2], np.mean(metric_i, axis=0)[3]))
-    metric_list = metric_list / len(db_test)
+        if args.max_cases and len(metric_list) >= args.max_cases:
+            break
+    import csv
+    if test_save_path:
+        with open(os.path.join(test_save_path, 'case_metrics.csv'), 'w', newline='', encoding='utf-8') as stream:
+            writer = csv.writer(stream)
+            writer.writerow(['case', 'organ', 'dice', 'hd95_grid', 'iou', 'assd_grid'])
+            writer.writerows(rows)
+    metric_list = np.nanmean(np.array(metric_list), axis=0)
     for i in range(1, args.num_classes):
         logging.info('Mean class (%d) %s mean_dice %f mean_hd95 %f, mean_jacard %f mean_asd %f' % (i, classes[i-1], metric_list[i-1][0], metric_list[i-1][1], metric_list[i-1][2], metric_list[i-1][3]))
     performance = np.mean(metric_list, axis=0)[0]
@@ -135,7 +150,8 @@ if __name__ == "__main__":
         net = TransCASCADE(config_vit, img_size=args.img_size, num_classes=config_vit.n_classes).cuda()
     #net = PVT_CASCADE(n_class=config_vit.n_classes).cuda()
 
-    snapshot = os.path.abspath(args.checkpoint)
+    from lib.experiment_paths import check_checkpoint
+    snapshot = check_checkpoint(args.checkpoint, {'model_variant': args.model_variant, 'img_size': args.img_size, 'num_classes': args.num_classes})
     snapshot_path = os.path.dirname(snapshot)
     net.load_state_dict(torch.load(snapshot, map_location='cpu'), strict=True)
     snapshot_name = snapshot_path.split('/')[-1]
@@ -147,12 +163,11 @@ if __name__ == "__main__":
     logging.info(str(args))
     logging.info(snapshot_name)
 
-    if args.is_savenii:
-        args.test_save_dir = os.path.join(snapshot_path, "predictions")
-        test_save_path = os.path.join(args.test_save_dir, args.exp, snapshot_name)
-        os.makedirs(test_save_path, exist_ok=True)
-    else:
-        test_save_path = None
+    from datetime import datetime
+    if args.max_cases and args.eval_split == 'test_vol':
+        raise ValueError('Use validation for limited debugging, not final test')
+    test_save_path = args.output_dir or os.path.join(snapshot_path, 'evaluations', args.eval_split + '_' + datetime.now().strftime('%Y%m%d%H%M%S%f'))
+    os.makedirs(test_save_path, exist_ok=False)
     inference(args, net, test_save_path)
 
 

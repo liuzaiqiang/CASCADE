@@ -18,6 +18,8 @@ if __name__ == '__main__':
     parser.add_argument('--data_root', default=str(POLYP_ROOT))
     parser.add_argument('--output_dir', required=True)
     opt = parser.parse_args()
+    from lib.experiment_paths import check_checkpoint
+    opt.pth_path = check_checkpoint(opt.pth_path, {'img_size': opt.testsize, 'dataset_name': opt.dataset_name})
     
     #torch.cuda.set_device(0)  # set your gpu device
     
@@ -35,15 +37,14 @@ if __name__ == '__main__':
         ##### save_path #####
         save_path = os.path.join(opt.output_dir, _data_name, '')
 
-        if not os.path.exists(save_path):
-            os.makedirs(save_path)
+        os.makedirs(save_path, exist_ok=False)
         
         print('Evaluating ' + data_path)
         
         image_root = '{}/images/'.format(data_path)
         gt_root = '{}/masks/'.format(data_path)
-        num1 = len(os.listdir(gt_root))
         test_loader = test_dataset(image_root, gt_root, opt.testsize)
+        num1 = test_loader.size
         DSC = 0.0
         JACARD = 0.0
         preds = []
@@ -62,10 +63,12 @@ if __name__ == '__main__':
 
             res = res.sigmoid().data.cpu().numpy().squeeze()
             res = (res - res.min()) / (res.max() - res.min() + 1e-8)
-            cv2.imwrite(save_path+name, res*255)        
+            # 原作者逐图 min-max 保留；存储真正用于指标的二值掩膜而非软概率。        
             
             input = np.where(res >= 0.5, 1, 0)
             target = np.where(np.array(gt) >= 0.5, 1, 0)
+            if not cv2.imwrite(save_path+name, (input*255).astype(np.uint8)):
+                raise IOError('Failed to save prediction: ' + name)
             
             preds.append(input)
             gts.append(gt)

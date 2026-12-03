@@ -65,7 +65,10 @@ if __name__ == "__main__":
                     default='R50-ViT-B_16', help='select one vit model')
     parser.add_argument('--vit_patches_size', type=int,
                     default=16, help='vit_patches_size, default is 16')                    
+    parser.add_argument('--model_variant', choices=['PVT-CASCADE','TransCASCADE'], default='TransCASCADE')
     args = parser.parse_args()
+    if not args.checkpoint:
+        parser.error('--checkpoint is required')
 
     if not args.deterministic:
         cudnn.benchmark = True
@@ -100,12 +103,16 @@ if __name__ == "__main__":
     if args.vit_name.find('R50') !=-1:
         config_vit.patches.grid = (int(args.img_size/args.vit_patches_size), int(args.img_size/args.vit_patches_size))
 
-    net = TransCASCADE(config_vit, img_size=args.img_size, num_classes=config_vit.n_classes).cuda()
+    if args.model_variant == 'PVT-CASCADE':
+        net = PVT_CASCADE(n_class=args.num_classes, pretrained=False).cuda()
+    else:
+        net = TransCASCADE(config_vit, img_size=args.img_size, num_classes=config_vit.n_classes).cuda()
     #net = PVT_CASCADE(n_class=config_vit.n_classes).cuda()
 
-    snapshot = os.path.join(snapshot_path, 'best.pth')
-    if not os.path.exists(snapshot): snapshot = snapshot.replace('best', 'epoch_'+str(args.max_epochs-1))
-    net.load_state_dict(torch.load(snapshot))
+    from lib.experiment_paths import check_checkpoint
+    snapshot = check_checkpoint(args.checkpoint, {'model_variant': args.model_variant, 'img_size': args.img_size, 'num_classes': args.num_classes})
+    snapshot_path = os.path.dirname(snapshot)
+    net.load_state_dict(torch.load(snapshot, map_location='cpu'), strict=True)
     snapshot_name = snapshot_path.split('/')[-1]
 
     log_folder = 'test_log/test_log_' + args.exp

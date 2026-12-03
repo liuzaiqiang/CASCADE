@@ -48,6 +48,11 @@ parser.add_argument('--model_variant', choices=['PVT-CASCADE', 'TransCASCADE'], 
 parser.add_argument('--pretrained_weight', default=None)
 parser.add_argument('--valid_volume_path', default=str(SYNAPSE_ROOT / 'valid_vol_h5'))
 parser.add_argument('--num_workers', type=int, default=8)
+parser.add_argument('--output_dir', default=None)
+parser.add_argument('--top_n', type=int, default=3)
+parser.add_argument('--max_train_batches', type=int, default=0)
+parser.add_argument('--max_valid_cases', type=int, default=0)
+parser.add_argument('--smoke_test', action='store_true')
 args = parser.parse_args()
 
 
@@ -84,23 +89,28 @@ if __name__ == "__main__":
     print('Patient splits:', check_splits(args.list_dir, args.root_path, args.valid_volume_path, args.volume_path))
     args.is_pretrain = True
     args.exp = args.model_variant + '_' + dataset_name + str(args.img_size)
-    snapshot_path = "model_pth/{}/{}".format(args.exp, args.model_variant)
-    snapshot_path = snapshot_path + '_pretrain' if args.is_pretrain else snapshot_path
-    snapshot_path += '_' + args.vit_name
-    snapshot_path = snapshot_path + '_skip' + str(args.n_skip)
-    snapshot_path = snapshot_path + '_vitpatch' + str(args.vit_patches_size) if args.vit_patches_size!=16 else snapshot_path
-    snapshot_path = snapshot_path+'_'+str(args.max_iterations)[0:2]+'k' if args.max_iterations != 30000 else snapshot_path
-    snapshot_path = snapshot_path + '_epo' +str(args.max_epochs) if args.max_epochs != 30 else snapshot_path
-    snapshot_path = snapshot_path+'_bs'+str(args.batch_size)
-    snapshot_path = snapshot_path + '_lr' + str(args.base_lr) if args.base_lr != 0.01 else snapshot_path
-    snapshot_path = snapshot_path + '_'+str(args.img_size)
-    snapshot_path = snapshot_path + '_s'+str(args.seed) if args.seed!=1234 else snapshot_path
-
-    if not os.path.exists(snapshot_path):
-        os.makedirs(snapshot_path)
+    from lib.experiment_paths import reserve, record
+    if args.num_classes != 9 or args.img_size % 32 or args.top_n < 1:
+        raise ValueError("Synapse requires nine classes, size divisible by 32, positive top_n")
+    if (args.max_train_batches or args.max_valid_cases) and not args.smoke_test:
+        raise ValueError("Batch/case limits require --smoke_test")
+    if args.n_gpu != 1:
+        raise ValueError("Multi-GPU reproduction not yet verified; use n_gpu=1")
+    if not torch.cuda.is_available():
+        raise RuntimeError("CUDA required for this legacy trainer")
+    if args.smoke_test:
+        args.max_epochs = 1
+        args.max_train_batches = args.max_train_batches or 2
+        args.max_valid_cases = args.max_valid_cases or 1
+    snapshot_path = reserve("SMOKE_TEST" if args.smoke_test else "Synapse", "Synapse",
+                            args.model_variant, args.img_size, args.batch_size, args.max_epochs,
+                            args.base_lr, args.seed, args.output_dir)
+    record(snapshot_path, args)
+    print("RUN_OUTPUT:", snapshot_path, flush=True)
     config_vit = CONFIGS_ViT_seg[args.vit_name]
     config_vit.n_classes = args.num_classes
     config_vit.n_skip = args.n_skip
+    config_vit.patches.size = (args.vit_patches_size, args.vit_patches_size)
     if args.vit_name.find('R50') != -1:
         config_vit.patches.grid = (int(args.img_size / args.vit_patches_size), int(args.img_size / args.vit_patches_size))
     if args.model_variant == 'PVT-CASCADE':

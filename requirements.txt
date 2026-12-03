@@ -18,3 +18,5 @@ einops
 pthflops
 torchsummary
 thop
+
+segmentation-mask-overlay

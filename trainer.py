@@ -25,15 +25,16 @@ def inference(args, model, best_performance):
     testloader = DataLoader(db_test, batch_size=1, shuffle=False, num_workers=1)
     logging.info("{} test iterations per epoch".format(len(testloader)))
     model.eval()
-    metric_list = 0.0
+    metric_list = []
     for i_batch, sampled_batch in tqdm(enumerate(testloader)):
         h, w = sampled_batch["image"].size()[2:]
         image, label, case_name = sampled_batch["image"], sampled_batch["label"], sampled_batch['case_name'][0]
         metric_i = val_single_volume(image, label, model, classes=args.num_classes, patch_size=[args.img_size, args.img_size],
                                       case=case_name, z_spacing=args.z_spacing)
-        metric_list += np.array(metric_i)
-    metric_list = metric_list / len(db_test)
-    performance = np.mean(metric_list, axis=0)
+        metric_list.append(np.array(metric_i))
+        if args.max_valid_cases and len(metric_list) >= args.max_valid_cases:
+            break
+    performance = float(np.mean(metric_list))
     logging.info('Testing performance in val model: mean_dice : %f, best_dice : %f' % (performance, best_performance))
     return performance
 
@@ -69,12 +70,15 @@ def trainer_synapse(args, model, snapshot_path):
     max_epoch = args.max_epochs
     max_iterations = args.max_epochs * len(trainloader)
     logging.info("{} iterations per epoch. {} max iterations ".format(len(trainloader), max_iterations))
-    best_performance = 0.0
+    best_performance = -1.0
+    candidates = []
     iterator = tqdm(range(max_epoch), ncols=70)
     for epoch_num in iterator:
         model.train()
         
         for i_batch, sampled_batch in enumerate(trainloader):
+            if args.max_train_batches and i_batch >= args.max_train_batches:
+                break
             image_batch, label_batch = sampled_batch['image'], sampled_batch['label']
             image_batch, label_batch = image_batch.cuda(), label_batch.cuda()
             
@@ -101,6 +105,8 @@ def trainer_synapse(args, model, snapshot_path):
             loss = alpha * loss_p1 + beta * loss_p2 + gamma * loss_p3 + zeta * loss_p4 # current setting is for additive aggregation.
            
             optimizer.zero_grad()
+            if not torch.isfinite(loss):
+                raise FloatingPointError('Nonfinite training loss')
             loss.backward()
             optimizer.step()
             #lr_ = base_lr * (1.0 - iter_num / max_iterations) ** 0.9 # we did not use this
@@ -129,12 +135,26 @@ def trainer_synapse(args, model, snapshot_path):
         
         save_interval = 50
 
-        if(best_performance <= performance):
+        if not np.isfinite(performance):
+            raise FloatingPointError('Nonfinite validation Dice')
+        if(best_performance < performance):
             best_performance = performance
             save_mode_path = os.path.join(snapshot_path, 'best.pth')
             torch.save((model.module if isinstance(model, nn.DataParallel) else model).state_dict(), save_mode_path)
             logging.info("save model to {}".format(save_mode_path))
             
+        # Top-N仅依据独立验证集Dice，平分时保留更早轮次。
+        candidate = (float(performance), -epoch_num, os.path.join(snapshot_path, 'top_epoch_{:04d}.pth'.format(epoch_num)))
+        if len(candidates) < args.top_n or candidate[:2] > min(candidates)[:2]:
+            torch.save(model.state_dict(), candidate[2])
+            candidates.append(candidate)
+            candidates.sort(reverse=True)
+            if len(candidates) > args.top_n:
+                removed = candidates.pop()
+                os.remove(removed[2])  # only a candidate created in this new run
+        import json
+        with open(os.path.join(snapshot_path, 'topn.json'), 'w', encoding='utf-8') as stream:
+            json.dump([{'dice': x[0], 'epoch': -x[1], 'checkpoint': x[2]} for x in candidates], stream, indent=2)
         if (epoch_num + 1) % save_interval == 0:
             save_mode_path = os.path.join(snapshot_path, 'epoch_' + str(epoch_num) + '.pth')
             torch.save((model.module if isinstance(model, nn.DataParallel) else model).state_dict(), save_mode_path)

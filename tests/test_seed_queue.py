@@ -26,7 +26,7 @@ def record(event):
     with Path(os.environ['MOCK_TRACE']).open('a') as stream:
         stream.write(json.dumps({'event': event, 'seed': seed, 'args': args, 'phase': phase,
                                  'gpu': os.environ.get('CUDA_VISIBLE_DEVICES'),
-                                 'queue': os.environ.get('CASCADE_QUEUE_ID')}) + '\n')
+                                 'queue': os.environ.get('CASCADE_QUEUE_ID'), 'item': os.environ.get('CASCADE_QUEUE_ITEM')}) + '\n')
 def stop(sig, frame):
     record('TERM')
     sys.exit(143)
@@ -86,7 +86,7 @@ class SeedQueueTests(unittest.TestCase):
                         CUDA_DEVICE=str(100000 + os.getpid()), QUEUE_MODE='train', SYNAPSE_TOPK_ENABLED='1', SYNAPSE_TOPK_SIZE='4',
                         SYNAPSE_TOPK_DICE_THRESHOLD='0', DATASET_NAME='ColonDB',
                         CONTINUE_ON_ERROR='0', SMOKE_TEST='0', CASCADE_QUEUE_WAIT='0')
-        for key in ('MOCK_FAIL_SEED', 'MOCK_SLEEP', 'MOCK_PREFLIGHT_RC', 'CASCADE_QUEUE_ID', 'MOCK_FAIL_PHASE', 'CHECKPOINT_MAP', 'CASCADE_QUEUE_LOG_RECEIPT'):
+        for key in ('MOCK_FAIL_SEED', 'MOCK_SLEEP', 'MOCK_PREFLIGHT_RC', 'CASCADE_QUEUE_ID', 'MOCK_FAIL_PHASE', 'CHECKPOINT_MAP', 'CASCADE_QUEUE_LOG_RECEIPT', 'CASCADE_QUEUE_ITEM'):
             self.env.pop(key, None)
 
     def until(self, predicate, timeout=20):
@@ -160,8 +160,36 @@ class SeedQueueTests(unittest.TestCase):
     def test_preflight_failure(self):
         self.assertEqual(self.wait_result(self.launch('synapse', [1, 2], MOCK_PREFLIGHT_RC='9'), 9), [])
 
+    def test_repeated_seed_train_test(self):
+        out = self.launch('synapse', [2222, 2222, 3407, 2222], QUEUE_MODE='train-test')
+        events = self.wait_result(out, 0)
+        self.assertEqual([(x['item'], x['seed'], x['phase'], x['event']) for x in events],
+                         [(str(i), str(seed), phase, event)
+                          for i, seed in enumerate((2222,2222,3407,2222), 1)
+                          for phase in ('train','test') for event in ('START','END')])
+        self.assertEqual(len(list((self.root/'mock_runs').glob('*/config.json'))), 4)
+        for i in range(1, 5):
+            receipts = list((self.root/'logs').glob(out['QUEUE_ID']+'.item_'+str(i)+'.seed_*.*_log'))
+            self.assertEqual(len(receipts), 2)
+        for i in range(0, len(events), 4):
+            checkpoint = events[i+2]['args']
+            path = Path(checkpoint[checkpoint.index('--checkpoint')+1])
+            self.assertIn('_seed'+events[i]['seed']+'_', path.parent.name)
+
+    def test_repeated_seed_test_only_polyp(self):
+        self.wait_result(self.launch('polyp', [17]), 0)
+        checkpoint = next((self.root/'mock_runs').glob('*/*.pth'))
+        mapping = self.root/'checkpoints.tsv'
+        mapping.write_text('17\t'+str(checkpoint)+'\n')
+        self.trace.unlink()
+        events = self.wait_result(self.launch('polyp', [17,17], QUEUE_MODE='test', CHECKPOINT_MAP=str(mapping)), 0)
+        starts = [x for x in events if x['event'] == 'START']
+        self.assertEqual([x['item'] for x in starts], ['1','2'])
+        dirs = [x['args'][x['args'].index('--output_dir')+1] for x in starts]
+        self.assertEqual(len(set(dirs)), 2)
+
     def test_invalid_seeds(self):
-        for seeds in (['1', '1'], ['4294967296'], ['-1'], ['02'], ['abc']):
+        for seeds in (['4294967296'], ['-1'], ['02'], ['abc']):
             result = subprocess.run(['bash', str(self.root / 'sh/run_seed_queue.sh'), 'synapse', *seeds],
                                     env=self.env, capture_output=True, text=True, timeout=10)
             self.assertEqual(result.returncode, 2)

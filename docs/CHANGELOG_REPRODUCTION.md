@@ -15,3 +15,6 @@
 
 ## 调度统一复查
 补齐训练后测试/纯测试的串行队列、当前运行receipt及显式checkpoint映射、同用户同物理GPU flock队列互斥、取消单次启动固定sleep；修复Polyp训练内部共享日志及Synapse/ACDC重复测试共享日志。默认训练队列保持EMCAD行为，未修改网络、优化器、损失、数据划分或Synapse Top-N。
+
+## 允许重复种子
+取消队列重复seed限制，增加queue_item序号用于状态、阶段日志receipt、错误记录及重复Polyp测试输出隔离。保持种子取值范围、串行等待、GPU队列锁、原训练超参数及Synapse专属Top-N不变。

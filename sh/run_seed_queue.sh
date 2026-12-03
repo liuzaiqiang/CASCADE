@@ -51,18 +51,12 @@ esac
 TEST_LAUNCHER="$SCRIPT_DIR/start_test_${FAMILY}.sh"
 if [[ "$QUEUE_MODE" != train ]]; then [[ -f "$TEST_LAUNCHER" ]]; fi
 # 先验证全部种子，限制到NumPy随机种子可接受的32位无符号范围。
-# 拒绝重复值和前导零（0本身合法），避免同一队列误重复实验或Bash八进制歧义。
-declare -A seen=()
+# 允许相同seed重复出现；每次出现均为独立实验，按任务序号区分。仅拒绝前导零（0本身合法）。
 for seed in "$@"; do
     if [[ ! "$seed" =~ ^(0|[1-9][0-9]{0,9})$ ]] || (( 10#$seed > 4294967295 )); then
         echo "Invalid seed (expected integer 0..4294967295): $seed" >&2
         exit 2
     fi
-    if [[ -n "${seen[$seed]+x}" ]]; then
-        echo "Duplicate seed: $seed" >&2
-        exit 2
-    fi
-    seen[$seed]=1
 done
 # 每个训练启动器放在独立进程组，队列收到TERM时可通知该组（包含DataLoader子进程）。
 # Linux util-linux 的setsid不需要GPU；关闭Bash job control以保证后台setsid直接exec。
@@ -100,16 +94,17 @@ flock -n 9 || { echo "Queue lock missing" >&2; exit 73; }
 export CASCADE_QUEUE_ID="$QUEUE_ID"
 ACTIVE_PID=""
 ACTIVE_SEED=""
+QUEUE_ITEM=0
 trap 'rc=$?; printf "%s\n" "$rc" > "$QUEUE_EXIT"; printf "[QUEUE EXIT] code=%s time=%s\n" "$rc" "$(date "+%F %T")"' EXIT
 # 单条状态记录对应一个seed的开始或结束。空exit_code表示尚未结束，不等于成功。
-printf 'seed\tstate\texit_code\ttime\n' > "$QUEUE_STATUS"
+printf 'seed\tstate\texit_code\ttime\tqueue_item\n' > "$QUEUE_STATUS"
 record_status() {
-    printf '%s\t%s\t%s\t%s\n' "$1" "$2" "$3" "$(date '+%F %T')" >> "$QUEUE_STATUS"
+    printf '%s\t%s\t%s\t%s\t%s\n' "$1" "$2" "$3" "$(date '+%F %T')" "$QUEUE_ITEM" >> "$QUEUE_STATUS"
 }
 stop_queue() {
     # TERM优先；信号处理期间忽略重复信号，禁止继续启动下一seed。
     trap '' TERM INT
-    echo "[QUEUE] Stop requested; active_seed=${ACTIVE_SEED:-none} launcher_pid=${ACTIVE_PID:-none}"
+    echo "[QUEUE] Stop requested; item=$QUEUE_ITEM active_seed=${ACTIVE_SEED:-none} launcher_pid=${ACTIVE_PID:-none}"
     if [[ -n "$ACTIVE_PID" ]]; then
         # 进程组尚未建立的极短窗口使用直接PID回退；只操作本队列自己创建的子进程。
         kill -TERM -- "-$ACTIVE_PID" 2>/dev/null || kill -TERM "$ACTIVE_PID" 2>/dev/null || true
@@ -126,27 +121,28 @@ FAILED=()
 # 一个阶段必须等到实际Python退出才返回；独立进程组便于取消，日志receipt唯一对应本次运行。
 run_stage() {
     local phase="$1" seed="$2" receipt="$3" source="${4:-}" rc
-    echo "[QUEUE] PHASE_START phase=$phase seed=$seed"
+    echo "[QUEUE] PHASE_START item=$QUEUE_ITEM phase=$phase seed=$seed"
     record_status "$seed" "${phase^^}_STARTED" ""
     if [[ "$phase" == train ]]; then
-        SEED="$seed" CASCADE_QUEUE_WAIT=1 CASCADE_QUEUE_LOG_RECEIPT="$receipt" setsid bash "$LAUNCHER" &
+        SEED="$seed" CASCADE_QUEUE_ITEM="$QUEUE_ITEM" CASCADE_QUEUE_WAIT=1 CASCADE_QUEUE_LOG_RECEIPT="$receipt" setsid bash "$LAUNCHER" &
     else
-        SEED="$seed" CASCADE_QUEUE_WAIT=1 CASCADE_QUEUE_LOG_RECEIPT="$receipt" setsid python3 "$PROJECT_DIR/tools/seed_queue_test.py" "$FAMILY" "$seed" "$source" "$QUEUE_MODE" "$TEST_LAUNCHER" &
+        SEED="$seed" CASCADE_QUEUE_ITEM="$QUEUE_ITEM" CASCADE_QUEUE_WAIT=1 CASCADE_QUEUE_LOG_RECEIPT="$receipt" setsid python3 "$PROJECT_DIR/tools/seed_queue_test.py" "$FAMILY" "$seed" "$source" "$QUEUE_MODE" "$TEST_LAUNCHER" &
     fi
     ACTIVE_PID=$!
     if wait "$ACTIVE_PID"; then rc=0; else rc=$?; fi
     ACTIVE_PID=""
     record_status "$seed" "${phase^^}_EXIT" "$rc"
-    echo "[QUEUE] PHASE_EXIT phase=$phase seed=$seed exit_code=$rc"
+    echo "[QUEUE] PHASE_EXIT item=$QUEUE_ITEM phase=$phase seed=$seed exit_code=$rc"
     return "$rc"
 }
 for seed in "$@"; do
+    QUEUE_ITEM=$((QUEUE_ITEM + 1))
     ACTIVE_SEED="$seed"
     record_status "$seed" STARTED ""
-    echo "[QUEUE] START seed=$seed time=$(date '+%F %T')"
+    echo "[QUEUE] START item=$QUEUE_ITEM seed=$seed time=$(date '+%F %T')"
     status=0
-    train_receipt="$LOG_ROOT/$QUEUE_ID.seed_${seed}.train_log"
-    test_receipt="$LOG_ROOT/$QUEUE_ID.seed_${seed}.test_log"
+    train_receipt="$LOG_ROOT/$QUEUE_ID.item_${QUEUE_ITEM}.seed_${seed}.train_log"
+    test_receipt="$LOG_ROOT/$QUEUE_ID.item_${QUEUE_ITEM}.seed_${seed}.test_log"
     if [[ "$QUEUE_MODE" != test ]]; then
         run_stage train "$seed" "$train_receipt" || status=$?
     fi
@@ -159,11 +155,11 @@ for seed in "$@"; do
     ACTIVE_SEED=""
     if (( status == 0 )); then
         record_status "$seed" COMPLETED 0
-        echo "[QUEUE] COMPLETE seed=$seed time=$(date '+%F %T')"
+        echo "[QUEUE] COMPLETE item=$QUEUE_ITEM seed=$seed time=$(date '+%F %T')"
     else
         record_status "$seed" FAILED "$status"
-        FAILED+=("$seed:$status")
-        echo "[QUEUE] FAILED seed=$seed exit_code=$status"
+        FAILED+=("item=$QUEUE_ITEM:seed=$seed:exit=$status")
+        echo "[QUEUE] FAILED item=$QUEUE_ITEM seed=$seed exit_code=$status"
         if [[ "$CONTINUE_ON_ERROR" == 0 ]]; then
             echo "[QUEUE] Remaining seeds not started."
             exit "$status"

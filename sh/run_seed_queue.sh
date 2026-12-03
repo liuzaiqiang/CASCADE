@@ -51,7 +51,7 @@ esac
 TEST_LAUNCHER="$SCRIPT_DIR/start_test_${FAMILY}.sh"
 if [[ "$QUEUE_MODE" != train ]]; then [[ -f "$TEST_LAUNCHER" ]]; fi
 # 先验证全部种子，限制到NumPy随机种子可接受的32位无符号范围。
-# 允许相同seed重复出现；每次出现均为独立实验，按任务序号区分。仅拒绝前导零（0本身合法）。
+# 允许相同seed重复出现；每次按实际启动时间（秒级）命名，任务序号只用于状态追踪。仅拒绝前导零（0本身合法）。
 for seed in "$@"; do
     if [[ ! "$seed" =~ ^(0|[1-9][0-9]{0,9})$ ]] || (( 10#$seed > 4294967295 )); then
         echo "Invalid seed (expected integer 0..4294967295): $seed" >&2
@@ -95,11 +95,12 @@ export CASCADE_QUEUE_ID="$QUEUE_ID"
 ACTIVE_PID=""
 ACTIVE_SEED=""
 QUEUE_ITEM=0
+QUEUE_ITEM_STAMP=""
 trap 'rc=$?; printf "%s\n" "$rc" > "$QUEUE_EXIT"; printf "[QUEUE EXIT] code=%s time=%s\n" "$rc" "$(date "+%F %T")"' EXIT
 # 单条状态记录对应一个seed的开始或结束。空exit_code表示尚未结束，不等于成功。
-printf 'seed\tstate\texit_code\ttime\tqueue_item\n' > "$QUEUE_STATUS"
+printf 'seed\tstate\texit_code\ttime\tqueue_item\tstart_timestamp\n' > "$QUEUE_STATUS"
 record_status() {
-    printf '%s\t%s\t%s\t%s\t%s\n' "$1" "$2" "$3" "$(date '+%F %T')" "$QUEUE_ITEM" >> "$QUEUE_STATUS"
+    printf '%s\t%s\t%s\t%s\t%s\t%s\n' "$1" "$2" "$3" "$(date '+%F %T')" "$QUEUE_ITEM" "$QUEUE_ITEM_STAMP" >> "$QUEUE_STATUS"
 }
 stop_queue() {
     # TERM优先；信号处理期间忽略重复信号，禁止继续启动下一seed。
@@ -124,9 +125,9 @@ run_stage() {
     echo "[QUEUE] PHASE_START item=$QUEUE_ITEM phase=$phase seed=$seed"
     record_status "$seed" "${phase^^}_STARTED" ""
     if [[ "$phase" == train ]]; then
-        SEED="$seed" CASCADE_QUEUE_ITEM="$QUEUE_ITEM" CASCADE_QUEUE_WAIT=1 CASCADE_QUEUE_LOG_RECEIPT="$receipt" setsid bash "$LAUNCHER" &
+        SEED="$seed" CASCADE_QUEUE_ITEM="$QUEUE_ITEM" CASCADE_QUEUE_ITEM_STAMP="$QUEUE_ITEM_STAMP" CASCADE_QUEUE_WAIT=1 CASCADE_QUEUE_LOG_RECEIPT="$receipt" setsid bash "$LAUNCHER" &
     else
-        SEED="$seed" CASCADE_QUEUE_ITEM="$QUEUE_ITEM" CASCADE_QUEUE_WAIT=1 CASCADE_QUEUE_LOG_RECEIPT="$receipt" setsid python3 "$PROJECT_DIR/tools/seed_queue_test.py" "$FAMILY" "$seed" "$source" "$QUEUE_MODE" "$TEST_LAUNCHER" &
+        SEED="$seed" CASCADE_QUEUE_ITEM="$QUEUE_ITEM" CASCADE_QUEUE_ITEM_STAMP="$QUEUE_ITEM_STAMP" CASCADE_QUEUE_WAIT=1 CASCADE_QUEUE_LOG_RECEIPT="$receipt" setsid python3 "$PROJECT_DIR/tools/seed_queue_test.py" "$FAMILY" "$seed" "$source" "$QUEUE_MODE" "$TEST_LAUNCHER" &
     fi
     ACTIVE_PID=$!
     if wait "$ACTIVE_PID"; then rc=0; else rc=$?; fi
@@ -138,11 +139,20 @@ run_stage() {
 for seed in "$@"; do
     QUEUE_ITEM=$((QUEUE_ITEM + 1))
     ACTIVE_SEED="$seed"
+    # 每次真正轮到该seed时重新获取服务器当前时间，而不是在队列开始时统一生成。
+    QUEUE_ITEM_STAMP="$(date +%Y%m%d_%H%M%S)"
+    # 正式训练通常相隔数小时；仅当模拟任务/纯测试在同一秒内完成或时钟回拨时，
+    # 才追加已有任务序号防止覆盖。不sleep、不拒绝重复seed，也不改变实际种子。
+    receipt_base="$LOG_ROOT/$QUEUE_ID.seed_${seed}.${QUEUE_ITEM_STAMP}"
+    if [[ -e "$receipt_base.train_log" || -e "$receipt_base.test_log" ]]; then
+        QUEUE_ITEM_STAMP="${QUEUE_ITEM_STAMP}_${QUEUE_ITEM}"
+        receipt_base="$LOG_ROOT/$QUEUE_ID.seed_${seed}.${QUEUE_ITEM_STAMP}"
+    fi
+    train_receipt="$receipt_base.train_log"
+    test_receipt="$receipt_base.test_log"
     record_status "$seed" STARTED ""
-    echo "[QUEUE] START item=$QUEUE_ITEM seed=$seed time=$(date '+%F %T')"
+    echo "[QUEUE] START item=$QUEUE_ITEM seed=$seed start_timestamp=$QUEUE_ITEM_STAMP"
     status=0
-    train_receipt="$LOG_ROOT/$QUEUE_ID.item_${QUEUE_ITEM}.seed_${seed}.train_log"
-    test_receipt="$LOG_ROOT/$QUEUE_ID.item_${QUEUE_ITEM}.seed_${seed}.test_log"
     if [[ "$QUEUE_MODE" != test ]]; then
         run_stage train "$seed" "$train_receipt" || status=$?
     fi

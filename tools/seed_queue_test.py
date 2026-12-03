@@ -67,7 +67,7 @@ def test_command(family, seed, checkpoint, launcher):
             raise ValueError("Nonstandard Polyp training layout; use explicit single test")
         env.update(DATASET_NAME=name, POLYP_ROOT=str(train_path.parent.parent),
                    OUTPUT_DIR=str(checkpoint.parent / "evaluations" / os.environ["CASCADE_QUEUE_ID"] /
-                                  ("item_" + os.environ["CASCADE_QUEUE_ITEM"])))
+                                  os.environ["CASCADE_QUEUE_ITEM_STAMP"]))
     else:
         expected_classes = 9 if family == "synapse" else 4
         if cfg.get("num_classes") != expected_classes:

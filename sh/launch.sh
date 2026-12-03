@@ -140,7 +140,7 @@ fi
 {
  printf 'RUN_ID=%s\nDATA_ROOT=%s\nPRETRAINED_ROOT=%s\nCUDA_VISIBLE_DEVICES=%s\n' "$RUN_ID" "$DATA_ROOT" "$PRETRAINED_ROOT" "$CUDA_VISIBLE_DEVICES"
  printf 'CONDA_BASE=%s\nCONDA_ENV_PREFIX=%s\nCONDA_PREFIX=%s\nPYTHON_BIN=%s\n' "$CONDA_BASE" "$CONDA_ENV_PREFIX" "${CONDA_PREFIX:-}" "$(command -v "$PYTHON_BIN")"
- printf 'QUEUE_ID=%s\nQUEUE_ITEM=%s\nRUN_PURPOSE=%s\n' "${CASCADE_QUEUE_ID:-}" "${CASCADE_QUEUE_ITEM:-}" "${RUN_PURPOSE:-}"
+ printf 'QUEUE_ID=%s\nQUEUE_ITEM=%s\nQUEUE_ITEM_STAMP=%s\nRUN_PURPOSE=%s\n' "${CASCADE_QUEUE_ID:-}" "${CASCADE_QUEUE_ITEM:-}" "${CASCADE_QUEUE_ITEM_STAMP:-}" "${RUN_PURPOSE:-}"
  printf 'COMMAND:'; printf ' %q' "$PYTHON_BIN" -u "$ENTRY" "${COMMON[@]}" "${ARGS[@]}" "$@"; printf '\n'
 } >> "$LOG_FILE"
 # CUDA 预检不在后台执行：缺少 PyTorch/CUDA 时，立即显示错误并返回非零退出码。

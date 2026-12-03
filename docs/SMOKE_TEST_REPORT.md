@@ -29,3 +29,6 @@ Linux容器通过GitHub读取新脚本并手工复制：run_seed_queue.sh的Git 
 
 ## 启动参数/权重溯源验证
 核心提交89f7886。Linux CPU容器手工复制lib/experiment_paths.py，Git blob SHA完全匹配远程10e770eadef5458f922f9905d20e804b23e198ac（10057字节），py_compile通过。用临时目录、合成Linear网络、AdamW、DataLoader和占位权重进行检查：原顶层seed/Top-N参数保留、旧check_checkpoint兼容、预训练和测试权重SHA256、训练配置SHA256、列表样本数、日志路径、模型参数量、优化器初始学习率和loader批次数、CPU torch RNG前后相等、独占写入防覆盖、RUN_CONFIG/TEST_CONFIG/MODEL_RUNTIME输出，全部通过。仅辅助模块CPU合成验收；未执行完整模型、真实训练/测试、GPU环境、全部Shell或整仓语法检查。
+
+## 文件加载审计辅助模块验收
+提交ad2a32e，Linux容器复制lib/file_load_audit.py并核对Git blob SHA=c471575061a5ea1e7c13214befbf07b514494fe0，py_compile通过。实际运行合成探针：早期事件补存、同一split重复成功去重、8个独立子进程各100次同类事件最终仅1条成功、重复失败各自记录并重抛、模拟权重应用失败不产生成功事件，全部通过。新增tests/test_file_load_audit.py用于回归；此次执行的是等效合成探针，不是完整新增测试文件或真实模型/真实数据/GPU验收。未验证网络共享文件系统下的多进程行为。

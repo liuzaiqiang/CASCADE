@@ -24,3 +24,6 @@
 
 ## 启动参数与权重溯源
 集中增强experiment_paths.record，保持已有config顶层结构；新增运行环境、实际资产身份、日志反查、模型/优化器/loader实际配置、独立测试配置及Shell命令同步输出。未修改网络、训练超参数、评价指标、Top-N及队列逻辑。
+
+## 实际文件加载审计
+新增lib/file_load_audit.py，在既有权重应用、checkpoint配置、数据清单及实际样本读取后输出成功事件，失败记录路径及异常且继续抛出。每次运行独立file_loads.jsonl和跨worker首次成功去重，不改变加载参数、网络结构、训练、评价、Top-N或队列逻辑。

@@ -95,3 +95,12 @@ train-test按当前训练日志唯一RUN_OUTPUT和config.json定位权重：Syna
 
 ## 实验溯源与启动参数记录
 启动器向终端与独立logs日志同时输出实际COMMAND、环境路径、GPU及队列标识；Python训练入口打印并在权重同目录独占写入完整config.json（原顶层参数不变，新增_provenance）；其中包含实际解析参数、代码提交/分支/已跟踪修改状态、时间、PID、主机、解释器、PyTorch/CUDA/cuDNN与常用依赖版本、GPU信息、启动日志/PID绝对路径、实际预训练权重和可选初始化checkpoint的路径/大小/SHA256、数据根和实际使用的列表SHA256及样本数。只读取文件，不修改数据，不记录完整环境或凭据。model_runtime.json在模型、优化器、loader构建后记录实际参数量、可训练参数量、优化器默认值及参数组、实际loader参数和样本数；不额外前向、不统计FLOPs、不改变随机序列。独立测试在自己的结果目录写test_config.json并记录checkpoint与训练config身份；Polyp在具体数据集子目录写入。启动在配置写入前失败时仍以Shell日志为准。历史权重不会被回填推测信息。Git状态只覆盖已跟踪文件，数据列表哈希不等于整个数据集内容哈希；预训练及测试权重哈希会带来一次顺序读取开销。直接Python运行同样记录config但无Shell日志/PID路径。
+
+## 实际文件加载成功/失败日志
+每次训练/独立测试中，预训练权重、完整分割权重、checkpoint配置校验、Synapse/ACDC划分清单和实际NPZ/H5样本、Polyp图像/掩膜及配对尺寸检查输出[FILE_LOAD_SUCCESS]或[FILE_LOAD_FAILED]。预训练或分割权重的成功事件必须在实际应用模型参数成功后才输出；config.json中的路径、exists、哈希只是文件身份，不是模型加载成功的证明。NPZ/H5成功表示image/img与label数组已经读取；后续数据有效性检查、增强、模型推理仍可能失败。Polyp的header、hash与真正RGB/L解码是不同阶段，不混为一谈。重复成功按本次独立实验、类型和文件/数据源去重（训练/验证/测试根目录分开）；数据样本只报首次成功及样例文件名/shape/dtype，不声称整个数据集都已读成功。失败保留真实路径、异常类型和原因，并原样抛出，不跳过坏样本。
+所有事件输出到标准输出，由现有nohup日志持久化；成功创建实验目录并开始record后，同时写入同目录file_loads.jsonl。此前已产生的事件补存；如果在实验目录创建之前就失败，则以独立Shell日志为准。隐藏目录.file_load_seen只用于跨DataLoader进程/epoch去重，不是数据缓存，不影响读取、训练或评价。不同运行即使使用相同seed也独立记录。可用以下命令查看（把路径替换为真实实验目录）：
+```bash
+grep 'FILE_LOAD_' logs/<RUN_ID>.log
+cat model_pth/<实际实验目录>/file_loads.jsonl
+```
+本次覆盖正式训练和独立测试的数据/权重读取入口，不要求所有离线数据预处理、安装或第三方库内部文件读取逐一打点。

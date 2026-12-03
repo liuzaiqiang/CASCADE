@@ -1,3 +1,4 @@
+from lib.project_paths import ACDC_ROOT
 import os
 import sys
 import logging
@@ -41,18 +42,18 @@ def inference(args, model, testloader, test_save_path=None):
 if __name__ == "__main__":
 
     parser = argparse.ArgumentParser()
-    parser.add_argument("--batch_size", default=12, help="batch size")
-    parser.add_argument("--lr", default=0.0001, help="learning rate")
-    parser.add_argument("--max_epochs", default=150)
-    parser.add_argument("--img_size", default=224)
+    parser.add_argument("--batch_size", type=int, default=12, help="batch size")
+    parser.add_argument("--lr", type=float, default=0.0001, help="learning rate")
+    parser.add_argument("--max_epochs", type=int, default=150)
+    parser.add_argument("--img_size", type=int, default=224)
     parser.add_argument("--save_path", default="./model_pth/ACDC")
-    parser.add_argument("--n_gpu", default=1)
+    parser.add_argument("--n_gpu", type=int, default=1)
     parser.add_argument("--checkpoint", default=None)
-    parser.add_argument("--list_dir", default="./data/ACDC/lists_ACDC")
-    parser.add_argument("--root_dir", default="./data/ACDC/") 
-    parser.add_argument("--volume_path", default="./data/ACDC/test")
-    parser.add_argument("--z_spacing", default=10)
-    parser.add_argument("--num_classes", default=4)
+    parser.add_argument("--list_dir", default=str(ACDC_ROOT / "lists_ACDC"))
+    parser.add_argument("--root_dir", default=str(ACDC_ROOT)) 
+    parser.add_argument("--volume_path", default=str(ACDC_ROOT / "test"))
+    parser.add_argument("--z_spacing", type=int, default=10)
+    parser.add_argument("--num_classes", type=int, default=4)
     parser.add_argument('--test_save_dir', default='./predictions', help='saving prediction as nii!')
     parser.add_argument('--deterministic', type=int,  default=1,
                     help='whether use deterministic training')

@@ -1,3 +1,4 @@
+from lib.project_paths import SYNAPSE_ROOT
 import argparse
 import logging
 import os
@@ -13,13 +14,13 @@ from trainer import trainer_synapse
 
 parser = argparse.ArgumentParser()
 parser.add_argument('--root_path', type=str,
-                    default='./data/synapse/train_npz_new', help='root dir for data')
+                    default=str(SYNAPSE_ROOT / 'train_npz'), help='root dir for data')
 parser.add_argument('--volume_path', type=str,
-                    default='./data/synapse/test_vol_h5_new', help='root dir for validation volume data')
+                    default=str(SYNAPSE_ROOT / 'test_vol_h5'), help='root dir for validation volume data')
 parser.add_argument('--dataset', type=str,
                     default='Synapse', help='experiment_name')
 parser.add_argument('--list_dir', type=str,
-                    default='./lists/lists_Synapse', help='list dir')
+                    default=str(SYNAPSE_ROOT / 'lists' / 'lists_Synapse'), help='list dir')
 parser.add_argument('--num_classes', type=int,
                     default=9, help='output channel of network')
 parser.add_argument('--max_iterations', type=int,
@@ -43,6 +44,10 @@ parser.add_argument('--vit_name', type=str,
                     default='R50-ViT-B_16', help='select one vit model')
 parser.add_argument('--vit_patches_size', type=int,
                     default=16, help='vit_patches_size, default is 16')
+parser.add_argument('--model_variant', choices=['PVT-CASCADE', 'TransCASCADE'], default='PVT-CASCADE')
+parser.add_argument('--pretrained_weight', default=None)
+parser.add_argument('--valid_volume_path', default=str(SYNAPSE_ROOT / 'valid_vol_h5'))
+parser.add_argument('--num_workers', type=int, default=8)
 args = parser.parse_args()
 
 
@@ -75,9 +80,11 @@ if __name__ == "__main__":
     args.volume_path = dataset_config[dataset_name]['volume_path']
     args.z_spacing = dataset_config[dataset_name]['z_spacing']
     args.list_dir = dataset_config[dataset_name]['list_dir']
+    from lib.synapse_splits import check_splits
+    print('Patient splits:', check_splits(args.list_dir, args.root_path, args.valid_volume_path, args.volume_path))
     args.is_pretrain = True
-    args.exp = 'TransCASCADE_' + dataset_name + str(args.img_size)
-    snapshot_path = "model_pth/{}/{}".format(args.exp, 'TransCASCADE')
+    args.exp = args.model_variant + '_' + dataset_name + str(args.img_size)
+    snapshot_path = "model_pth/{}/{}".format(args.exp, args.model_variant)
     snapshot_path = snapshot_path + '_pretrain' if args.is_pretrain else snapshot_path
     snapshot_path += '_' + args.vit_name
     snapshot_path = snapshot_path + '_skip' + str(args.n_skip)
@@ -96,8 +103,12 @@ if __name__ == "__main__":
     config_vit.n_skip = args.n_skip
     if args.vit_name.find('R50') != -1:
         config_vit.patches.grid = (int(args.img_size / args.vit_patches_size), int(args.img_size / args.vit_patches_size))
-    net = TransCASCADE(config_vit, img_size=args.img_size, num_classes=config_vit.n_classes).cuda() # model initialization for TransCASCADE
-    net.load_from(weights=np.load(config_vit.pretrained_path))
+    if args.model_variant == 'PVT-CASCADE':
+        net = PVT_CASCADE(n_class=args.num_classes, pretrained_path=args.pretrained_weight).cuda()
+    else:
+        net = TransCASCADE(config_vit, img_size=args.img_size, num_classes=config_vit.n_classes).cuda()
+        with np.load(args.pretrained_weight or config_vit.pretrained_path, allow_pickle=False) as weights:
+            net.load_from(weights=weights)
     #net = PVT_CASCADE(n_class=config_vit.n_classes).cuda() # model initialization for PVT-CASCADE. comment above two lines if use PVT-CASCADE
 
     trainer = {'Synapse': trainer_synapse,}

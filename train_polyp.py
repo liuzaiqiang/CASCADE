@@ -1,3 +1,4 @@
+from lib.project_paths import POLYP_ROOT
 import os
 import numpy as np
 import argparse
@@ -29,9 +30,10 @@ def structure_loss(pred, mask):
     return (wbce + wiou).mean()
 
 
+@torch.no_grad()
 def test(model, path, dataset):
 
-    data_path = os.path.join(path, dataset)
+    data_path = path
     image_root = '{}/images/'.format(data_path)
     gt_root = '{}/masks/'.format(data_path)
     model.eval()
@@ -123,7 +125,7 @@ def train(train_loader, model, optimizer, epoch, test_path, model_name = 'PVT-CA
     if (epoch + 1) % 1 == 0:
     	total_dice = 0
     	total_images = 0
-    	for dataset in ['CVC-300', 'CVC-ClinicDB', 'Kvasir', 'CVC-ColonDB', 'ETIS-LaribPolypDB']:
+    	for dataset in ['validation']:
     	    dataset_dice, n_images = test(model, test_path, dataset)
     	    total_dice += (n_images*dataset_dice)
     	    total_images += n_images
@@ -142,7 +144,7 @@ def train(train_loader, model, optimizer, epoch, test_path, model_name = 'PVT-CA
             torch.save(model.state_dict(), save_path +str(epoch)+ '' + model_name + '-best.pth')
     
 if __name__ == '__main__':
-    dict_plot = {'CVC-300':[], 'CVC-ClinicDB':[], 'Kvasir':[], 'CVC-ColonDB':[], 'ETIS-LaribPolypDB':[], 'test':[]}
+    dict_plot = {'validation': [], 'test': []}
     name = ['CVC-300', 'CVC-ClinicDB', 'Kvasir', 'CVC-ColonDB', 'ETIS-LaribPolypDB', 'test']
     ##################model_name#############################
     model_name = 'PolypPVT-CASCADE'
@@ -177,17 +179,25 @@ if __name__ == '__main__':
                         default=200, help='every n epochs decay learning rate')
 
     parser.add_argument('--train_path', type=str,
-                        default='./data/polyp/TrainDataset/',
+                        default=str(POLYP_ROOT / 'ColonDB' / 'train'),
                         help='path to train dataset')
 
-    parser.add_argument('--test_path', type=str,
-                        default='./data/polyp/TestDataset/',
-                        help='path to testing Kvasir dataset')
+    parser.add_argument('--val_path', type=str,
+                        default=str(POLYP_ROOT / 'ColonDB' / 'val'),
+                        help='independent validation split; never pass a test split')
 
     parser.add_argument('--train_save', type=str,
                         default='./model_pth/'+model_name+'/')
 
     opt = parser.parse_args()
+    from pathlib import Path
+    if Path(opt.train_path).resolve() == Path(opt.val_path).resolve() or Path(opt.val_path).resolve().name.lower() not in ('val', 'valid', 'validation'):
+        raise ValueError('Require distinct training and independent validation directories')
+    for root in (opt.train_path, opt.val_path):
+        for subdir in ('images', 'masks'):
+            if not (Path(root) / subdir).is_dir():
+                raise FileNotFoundError(str(Path(root) / subdir))
+    opt.train_save = os.path.join(opt.train_save, '')
     logging.basicConfig(filename='train_log_'+model_name+'.log',
                         format='[%(asctime)s-%(filename)s-%(levelname)s:%(message)s]',
                         level=logging.INFO, filemode='a', datefmt='%Y-%m-%d %I:%M:%S %p')
@@ -216,7 +226,7 @@ if __name__ == '__main__':
 
     print("#" * 20, "Start Training", "#" * 20)
 
-    for epoch in range(1, opt.epoch):
+    for epoch in range(1, opt.epoch + 1):
         adjust_lr(optimizer, opt.lr, epoch, opt.decay_rate, opt.decay_epoch)
-        train(train_loader, model, optimizer, epoch, opt.test_path, model_name = model_name)
+        train(train_loader, model, optimizer, epoch, opt.val_path, model_name = model_name)
     

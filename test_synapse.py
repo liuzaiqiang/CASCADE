@@ -1,3 +1,4 @@
+from lib.project_paths import SYNAPSE_ROOT
 import argparse
 import logging
 import os
@@ -18,13 +19,13 @@ from lib.cnn_vit_backbone import CONFIGS as CONFIGS_ViT_seg
 
 parser = argparse.ArgumentParser()
 parser.add_argument('--volume_path', type=str,
-                    default='./data/synapse/test_vol_h5_new', help='root dir for validation volume data')
+                    default=str(SYNAPSE_ROOT / 'test_vol_h5'), help='root dir for validation volume data')
 parser.add_argument('--dataset', type=str,
                     default='Synapse', help='experiment_name')
 parser.add_argument('--num_classes', type=int,
                     default=9, help='output channel of network')
 parser.add_argument('--list_dir', type=str,
-                    default='./lists/lists_Synapse', help='list dir')
+                    default=str(SYNAPSE_ROOT / 'lists' / 'lists_Synapse'), help='list dir')
 
 parser.add_argument('--max_iterations', type=int,default=30000, help='maximum epoch number to train')
 parser.add_argument('--max_epochs', type=int, default=150, help='maximum epoch number to train')
@@ -41,12 +42,17 @@ parser.add_argument('--deterministic', type=int,  default=1, help='whether use d
 parser.add_argument('--base_lr', type=float,  default=0.0001, help='segmentation network learning rate')
 parser.add_argument('--seed', type=int, default=2222, help='random seed')
 parser.add_argument('--vit_patches_size', type=int, default=16, help='vit_patches_size, default is 16')
+parser.add_argument('--model_variant', choices=['PVT-CASCADE', 'TransCASCADE'], default='PVT-CASCADE')
+parser.add_argument('--pretrained_weight', default=None)
+parser.add_argument('--checkpoint', required=True)
 args = parser.parse_args()
 
 if(args.num_classes == 14):
     classes = ['spleen', 'right kidney', 'left kidney', 'gallbladder', 'esophagus', 'liver', 'stomach', 'aorta', 'inferior vena cava', 'portal vein and splenic vein', 'pancreas', 'right adrenal gland', 'left adrenal gland']
 else:
-    classes = ['spleen', 'right kidney', 'left kidney', 'gallbladder', 'pancreas', 'liver', 'stomach', 'aorta']
+    # 原作者14类压缩协议顺序（不适用于当前公共9类数据）：
+    # classes = ['spleen', 'right kidney', 'left kidney', 'gallbladder', 'pancreas', 'liver', 'stomach', 'aorta']
+    classes = ['aorta', 'gallbladder', 'left kidney', 'right kidney', 'liver', 'pancreas', 'spleen', 'stomach']
 
 def inference(args, model, test_save_path=None):
     db_test = args.Dataset(base_dir=args.volume_path, split="test_vol", list_dir=args.list_dir, nclass=args.num_classes)
@@ -103,8 +109,8 @@ if __name__ == "__main__":
     args.is_pretrain = True
 
     # name the same snapshot defined in train script!
-    args.exp = 'TransCASCADE_' + dataset_name + str(args.img_size)
-    snapshot_path = "model_pth/{}/{}".format(args.exp, 'TransCASCADE')
+    args.exp = args.model_variant + '_' + dataset_name + str(args.img_size)
+    snapshot_path = "model_pth/{}/{}".format(args.exp, args.model_variant)
     snapshot_path = snapshot_path + '_pretrain' if args.is_pretrain else snapshot_path
     snapshot_path += '_' + args.vit_name
     snapshot_path = snapshot_path + '_skip' + str(args.n_skip)
@@ -123,12 +129,15 @@ if __name__ == "__main__":
     if args.vit_name.find('R50') !=-1:
         config_vit.patches.grid = (int(args.img_size/args.vit_patches_size), int(args.img_size/args.vit_patches_size))
 
-    net = TransCASCADE(config_vit, img_size=args.img_size, num_classes=config_vit.n_classes).cuda()
+    if args.model_variant == 'PVT-CASCADE':
+        net = PVT_CASCADE(n_class=args.num_classes, pretrained=False).cuda()
+    else:
+        net = TransCASCADE(config_vit, img_size=args.img_size, num_classes=config_vit.n_classes).cuda()
     #net = PVT_CASCADE(n_class=config_vit.n_classes).cuda()
 
-    snapshot = os.path.join(snapshot_path, 'best.pth')
-    if not os.path.exists(snapshot): snapshot = snapshot.replace('best', 'epoch_'+str(args.max_epochs-1))
-    net.load_state_dict(torch.load(snapshot))
+    snapshot = os.path.abspath(args.checkpoint)
+    snapshot_path = os.path.dirname(snapshot)
+    net.load_state_dict(torch.load(snapshot, map_location='cpu'), strict=True)
     snapshot_name = snapshot_path.split('/')[-1]
 
     log_folder = 'test_log/test_log_' + args.exp

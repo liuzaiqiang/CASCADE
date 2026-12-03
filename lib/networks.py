@@ -7,6 +7,7 @@ import torch.nn.functional as F
 import logging
 from scipy import ndimage
 
+from lib.project_paths import PVT_WEIGHT
 from lib.pvtv2 import pvt_v2_b2
 from lib.decoders import CASCADE
 from lib.cnn_vit_backbone import Transformer, SegmentationHead
@@ -20,7 +21,7 @@ def np2th(weights, conv=False):
     return torch.from_numpy(weights)
     
 class PVT_CASCADE(nn.Module):
-    def __init__(self, n_class=1):
+    def __init__(self, n_class=1, pretrained=True, pretrained_path=None):
         super(PVT_CASCADE, self).__init__()
 
         # conv block to convert single channel to 3 channels
@@ -32,12 +33,36 @@ class PVT_CASCADE(nn.Module):
         
         # backbone network initialization with pretrained weight
         self.backbone = pvt_v2_b2()  # [64, 128, 320, 512]
-        path = './pretrained_pth/pvt/pvt_v2_b2.pth'
-        save_model = torch.load(path)
-        model_dict = self.backbone.state_dict()
-        state_dict = {k: v for k, v in save_model.items() if k in model_dict.keys()}
-        model_dict.update(state_dict)
-        self.backbone.load_state_dict(model_dict)
+        if pretrained:
+            import hashlib
+            from pathlib import Path
+            path = Path(pretrained_path or PVT_WEIGHT)
+            if not path.is_file():
+                raise FileNotFoundError(str(path))
+            with path.open("rb") as stream:
+                digest = hashlib.sha256()
+                for chunk in iter(lambda: stream.read(1024 * 1024), b""):
+                    digest.update(chunk)
+            save_model = torch.load(str(path), map_location="cpu")
+            model_dict = self.backbone.state_dict()
+            missing = sorted(set(model_dict) - set(save_model))
+            unexpected = sorted(set(save_model) - set(model_dict))
+            mismatch = sorted(k for k in model_dict.keys() & save_model.keys()
+                              if model_dict[k].shape != save_model[k].shape)
+            matched = {k: v for k, v in save_model.items()
+                       if k in model_dict and k not in mismatch}
+            total = sum(v.numel() for v in model_dict.values())
+            ratio = sum(v.numel() for v in matched.values()) / total
+            print("PVT pretrained SHA256:", digest.hexdigest(), "matched element ratio:", ratio)
+            print("Matched:", sorted(matched), "Missing:", missing,
+                  "Unexpected:", unexpected, "Shape mismatch:", mismatch)
+            # 分类头不属于特征提取器；其他缺失的特征参数不能静默随机初始化。
+            allowed = {"head.weight", "head.bias"}
+            if (set(missing) - allowed or set(mismatch) - allowed
+                    or set(unexpected) - allowed):
+                raise RuntimeError("Unexpected PVT pretrained incompatibility; inspect keys above")
+            model_dict.update({k: v for k, v in matched.items() if k not in allowed})
+            self.backbone.load_state_dict(model_dict, strict=True)
         
         # decoder initialization
         self.decoder = CASCADE(channels=[512, 320, 128, 64])

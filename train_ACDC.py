@@ -1,3 +1,4 @@
+from lib.project_paths import ACDC_ROOT
 import os
 import logging
 import argparse
@@ -23,18 +24,18 @@ from lib.networks import TransCASCADE, PVT_CASCADE
 from lib.cnn_vit_backbone import CONFIGS as CONFIGS_ViT_seg
 
 parser = argparse.ArgumentParser()
-parser.add_argument("--batch_size", default=12, help="batch size")
-parser.add_argument("--lr", default=0.0001, help="learning rate")
-parser.add_argument("--max_epochs", default=150)
-parser.add_argument("--img_size", default=224)
+parser.add_argument("--batch_size", type=int, default=12, help="batch size")
+parser.add_argument("--lr", type=float, default=0.0001, help="learning rate")
+parser.add_argument("--max_epochs", type=int, default=150)
+parser.add_argument("--img_size", type=int, default=224)
 parser.add_argument("--save_path", default="./model_pth/ACDC")
-parser.add_argument("--n_gpu", default=1)
+parser.add_argument("--n_gpu", type=int, default=1)
 parser.add_argument("--checkpoint", default=None)
-parser.add_argument("--list_dir", default="./data/ACDC/lists_ACDC")
-parser.add_argument("--root_dir", default="./data/ACDC/")
-parser.add_argument("--volume_path", default="./data/ACDC/test")
-parser.add_argument("--z_spacing", default=10)
-parser.add_argument("--num_classes", default=4)
+parser.add_argument("--list_dir", default=str(ACDC_ROOT / "lists_ACDC"))
+parser.add_argument("--root_dir", default=str(ACDC_ROOT))
+parser.add_argument("--volume_path", default=str(ACDC_ROOT / "test"))
+parser.add_argument("--z_spacing", type=int, default=10)
+parser.add_argument("--num_classes", type=int, default=4)
 parser.add_argument('--test_save_dir', default='./predictions', help='saving prediction as nii!')
 parser.add_argument('--deterministic', type=int,  default=1,
                     help='whether use deterministic training')
@@ -104,8 +105,7 @@ print("The length of train set is: {}".format(len(train_dataset)))
 Train_loader = DataLoader(train_dataset, batch_size=args.batch_size, shuffle=True)
 db_val=ACDCdataset(base_dir=args.root_dir, list_dir=args.list_dir, split="valid")
 valloader=DataLoader(db_val, batch_size=1, shuffle=False)
-db_test =ACDCdataset(base_dir=args.volume_path,list_dir=args.list_dir, split="test")
-testloader = DataLoader(db_test, batch_size=1, shuffle=False)
+# 正式训练不读取测试集。独立 test_ACDC.py 负责最终评估。
 
 if args.n_gpu > 1:
     net = nn.DataParallel(net)
@@ -122,7 +122,7 @@ iter_num = 0
 Loss = []
 Test_Accuracy = []
 
-Best_dcs = 0.8
+Best_dcs = -1.0
 
 logging.basicConfig(filename=snapshot_path + "/log.txt", level=logging.INFO,
                         format='[%(asctime)s.%(msecs)03d] %(message)s', datefmt='%H:%M:%S')
@@ -132,6 +132,7 @@ base_lr = args.lr
 optimizer = optim.AdamW(net.parameters(), lr=base_lr, weight_decay=0.0001)
 #optimizer = optim.SGD(net.parameters(), lr=base_lr, momentum=0.9, weight_decay=0.0001)
 
+@torch.no_grad()
 def val():
     logging.info("Validation ===>")
     dc_sum=0
@@ -145,7 +146,7 @@ def val():
         val_outputs = p1 + p2 + p3 + p4
         val_outputs = torch.argmax(torch.softmax(val_outputs, dim=1), dim=1).squeeze(0)
         
-        dc_sum+=dc(val_outputs.cpu().data.numpy(),val_label_batch[:].cpu().data.numpy())
+        dc_sum += np.mean([dc(val_outputs.cpu().numpy() == k, val_label_batch.squeeze().cpu().numpy() == k) for k in range(1, args.num_classes)])
     performance = dc_sum / len(valloader)
     logging.info('Testing performance in val model: mean_dice : %f, best_dice : %f' % (performance, Best_dcs))
 
@@ -209,9 +210,7 @@ for epoch in iterator:
 
         Best_dcs = avg_dcs
 	
-        avg_dcs, avg_hd, avg_jacard, avg_asd = inference(args, net, testloader, args.test_save_dir)
-        print("test avg_dsc: %f" % (avg_dcs))
-        Test_Accuracy.append(avg_dcs)
+        # 不在训练中查看测试集指标。
 
 
     if epoch >= args.max_epochs - 1:

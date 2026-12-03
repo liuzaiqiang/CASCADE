@@ -21,7 +21,7 @@ from utils.utils import DiceLoss
 from utils.utils import val_single_volume
 
 def inference(args, model, best_performance):
-    db_test = Synapse_dataset(base_dir=args.volume_path, split="test_vol", list_dir=args.list_dir, nclass=args.num_classes)
+    db_test = Synapse_dataset(base_dir=args.valid_volume_path, split="valid_vol", list_dir=args.list_dir, nclass=args.num_classes)
     testloader = DataLoader(db_test, batch_size=1, shuffle=False, num_workers=1)
     logging.info("{} test iterations per epoch".format(len(testloader)))
     model.eval()
@@ -54,7 +54,7 @@ def trainer_synapse(args, model, snapshot_path):
     def worker_init_fn(worker_id):
         random.seed(args.seed + worker_id)
 
-    trainloader = DataLoader(db_train, batch_size=batch_size, shuffle=True, num_workers=8, pin_memory=True,
+    trainloader = DataLoader(db_train, batch_size=batch_size, shuffle=True, num_workers=args.num_workers, pin_memory=True,
                              worker_init_fn=worker_init_fn)
     if args.n_gpu > 1:
         model = nn.DataParallel(model)
@@ -72,6 +72,7 @@ def trainer_synapse(args, model, snapshot_path):
     best_performance = 0.0
     iterator = tqdm(range(max_epoch), ncols=70)
     for epoch_num in iterator:
+        model.train()
         
         for i_batch, sampled_batch in enumerate(trainloader):
             image_batch, label_batch = sampled_batch['image'], sampled_batch['label']
@@ -114,12 +115,12 @@ def trainer_synapse(args, model, snapshot_path):
 
             if iter_num % 20 == 0:
                 logging.info('iteration %d, epoch %d : loss : %f, lr: %f' % (iter_num, epoch_num, loss.item(), lr_))
-                image = image_batch[1, 0:1, :, :]
-                image = (image - image.min()) / (image.max() - image.min())
+                image = image_batch[0, 0:1, :, :]
+                image = (image - image.min()) / (image.max() - image.min()).clamp_min(1e-8)
                 writer.add_image('train/Image', image, iter_num)
                 outputs = torch.argmax(torch.softmax(outputs, dim=1), dim=1, keepdim=True)
-                writer.add_image('train/Prediction', outputs[1, ...] * 50, iter_num)
-                labs = label_batch[1, ...].unsqueeze(0) * 50
+                writer.add_image('train/Prediction', outputs[0, ...] * 50, iter_num)
+                labs = label_batch[0, ...].unsqueeze(0) * 50
                 writer.add_image('train/GroundTruth', labs, iter_num)
      
         
@@ -131,17 +132,17 @@ def trainer_synapse(args, model, snapshot_path):
         if(best_performance <= performance):
             best_performance = performance
             save_mode_path = os.path.join(snapshot_path, 'best.pth')
-            torch.save(model.state_dict(), save_mode_path)
+            torch.save((model.module if isinstance(model, nn.DataParallel) else model).state_dict(), save_mode_path)
             logging.info("save model to {}".format(save_mode_path))
             
         if (epoch_num + 1) % save_interval == 0:
             save_mode_path = os.path.join(snapshot_path, 'epoch_' + str(epoch_num) + '.pth')
-            torch.save(model.state_dict(), save_mode_path)
+            torch.save((model.module if isinstance(model, nn.DataParallel) else model).state_dict(), save_mode_path)
             logging.info("save model to {}".format(save_mode_path))
 
         if epoch_num >= max_epoch - 1:
             save_mode_path = os.path.join(snapshot_path, 'epoch_' + str(epoch_num) + '.pth')
-            torch.save(model.state_dict(), save_mode_path)
+            torch.save((model.module if isinstance(model, nn.DataParallel) else model).state_dict(), save_mode_path)
             logging.info("save model to {}".format(save_mode_path))
             iterator.close()
             break

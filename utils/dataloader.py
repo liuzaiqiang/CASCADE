@@ -73,11 +73,13 @@ class PolypDataset(data.Dataset):
         images = []
         gts = []
         for img_path, gt_path in zip(self.images, self.gts):
-            img = Image.open(img_path)
-            gt = Image.open(gt_path)
-            if img.size == gt.size:
-                images.append(img_path)
-                gts.append(gt_path)
+            with Image.open(img_path) as img, Image.open(gt_path) as gt:
+                if img.size != gt.size:
+                    raise ValueError('Image/mask size mismatch: ' + img_path + ' / ' + gt_path)
+            if os.path.splitext(os.path.basename(img_path))[0] != os.path.splitext(os.path.basename(gt_path))[0]:
+                raise ValueError('Image/mask ID mismatch: ' + img_path + ' / ' + gt_path)
+            images.append(img_path)
+            gts.append(gt_path)
         self.images = images
         self.gts = gts
 

@@ -51,7 +51,10 @@ class Synapse_dataset(Dataset):
     def __init__(self, base_dir, list_dir, split, nclass=9, transform=None):
         self.transform = transform  # using transform in torch!
         self.split = split
-        self.sample_list = open(os.path.join(list_dir, self.split+'.txt')).readlines()
+        with open(os.path.join(list_dir, self.split+'.txt'), encoding="utf-8") as stream:
+            self.sample_list = [line.strip() for line in stream if line.strip()]
+        if not self.sample_list:
+            raise ValueError("Empty Synapse split: " + self.split)
         self.data_dir = base_dir
         self.nclass = nclass
 
@@ -62,8 +65,8 @@ class Synapse_dataset(Dataset):
         if self.split == "train":
             slice_name = self.sample_list[idx].strip('\n')
             data_path = os.path.join(self.data_dir, slice_name+'.npz')
-            data = np.load(data_path)
-            image, label = data['image'], data['label']
+            with np.load(data_path, allow_pickle=False) as data:
+                image, label = data['image'], data['label']
             #print(image.shape)
             #image = np.reshape(image, (512, 512))
             #image = cv2.cvtColor(image, cv2.COLOR_GRAY2RGB)
@@ -74,8 +77,8 @@ class Synapse_dataset(Dataset):
         else:
             vol_name = self.sample_list[idx].strip('\n')
             filepath = self.data_dir + "/{}.npy.h5".format(vol_name)
-            data = h5py.File(filepath)
-            image, label = data['image'][:], data['label'][:]
+            with h5py.File(filepath, 'r') as data:
+                image, label = data['image'][:], data['label'][:]
             #image = np.reshape(image, (image.shape[2], 512, 512))
             #label = np.reshape(label, (label.shape[2], 512, 512))
             #label[label==5]= 0
@@ -85,13 +88,13 @@ class Synapse_dataset(Dataset):
             #label[label==13]= 0
             #label[label==11]= 5
 
-        if self.nclass == 9:
-            label[label==5]= 0
-            label[label==9]= 0
-            label[label==10]= 0
-            label[label==12]= 0
-            label[label==13]= 0
-            label[label==11]= 5
+        # EMCAD/TransUNet 公共预处理数据已是 0..8，不得再次执行原作者14类转换。
+        # 原始转换会把合法类别5删除；14类原始数据应使用独立预处理协议。
+        # label[label==5]=0; label[label==9]=0; label[label==10]=0
+        # label[label==12]=0; label[label==13]=0; label[label==11]=5
+        if (image.shape != label.shape or not np.isfinite(image).all()
+                or not np.isfinite(label).all() or not np.isin(label, np.arange(self.nclass)).all()):
+            raise ValueError("Invalid Synapse shape/image/label: " + self.sample_list[idx])
             
         sample = {'image': image, 'label': label}
         if self.transform:

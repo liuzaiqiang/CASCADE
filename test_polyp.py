@@ -1,3 +1,4 @@
+from lib.project_paths import POLYP_ROOT
 import torch
 import torch.nn.functional as F
 import numpy as np
@@ -13,23 +14,26 @@ if __name__ == '__main__':
     parser = argparse.ArgumentParser()
     parser.add_argument('--testsize', type=int, default=352, help='testing size')
     parser.add_argument('--pth_path', type=str, default='./model_pth/'+method_name+'/'+method_name+'.pth')
+    parser.add_argument('--dataset_name', default='ColonDB')
+    parser.add_argument('--data_root', default=str(POLYP_ROOT))
+    parser.add_argument('--output_dir', required=True)
     opt = parser.parse_args()
     
     #torch.cuda.set_device(0)  # set your gpu device
     
-    model = PVT_CASCADE()
+    model = PVT_CASCADE(pretrained=False)
     model.cuda()
-    model.load_state_dict(torch.load(opt.pth_path))
+    model.load_state_dict(torch.load(opt.pth_path, map_location='cpu'), strict=True)
     
     model.eval()
     
-    for _data_name in ['CVC-300', 'CVC-ClinicDB', 'Kvasir', 'CVC-ColonDB', 'ETIS-LaribPolypDB']:
+    for _data_name in [opt.dataset_name]:
 
         ##### put data_path here #####
-        data_path = './data/polyp/TestDataset/{}'.format(_data_name)
+        data_path = os.path.join(opt.data_root, _data_name, 'test')
         
         ##### save_path #####
-        save_path = './result_map/'+method_name+'/{}/'.format(_data_name)
+        save_path = os.path.join(opt.output_dir, _data_name, '')
 
         if not os.path.exists(save_path):
             os.makedirs(save_path)
@@ -39,7 +43,7 @@ if __name__ == '__main__':
         image_root = '{}/images/'.format(data_path)
         gt_root = '{}/masks/'.format(data_path)
         num1 = len(os.listdir(gt_root))
-        test_loader = test_dataset(image_root, gt_root, 352)
+        test_loader = test_dataset(image_root, gt_root, opt.testsize)
         DSC = 0.0
         JACARD = 0.0
         preds = []
@@ -50,7 +54,8 @@ if __name__ == '__main__':
             gt /= (gt.max() + 1e-8)
             image = image.cuda()
             
-            res1, res2, res3, res4 = model(image) # forward
+            with torch.no_grad():
+                res1, res2, res3, res4 = model(image) # forward
             
             # eval Dice
             res = F.upsample(res1 + res2 + res3 + res4, size=gt.shape, mode='bilinear', align_corners=False)

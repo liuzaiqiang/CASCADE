@@ -1,4 +1,4 @@
-from lib.project_paths import ACDC_ROOT
+from lib.project_paths import ACDC_ROOT, MODEL_OUTPUT_ROOT
 import os
 import sys
 import logging
@@ -46,7 +46,7 @@ if __name__ == "__main__":
     parser.add_argument("--lr", type=float, default=0.0001, help="learning rate")
     parser.add_argument("--max_epochs", type=int, default=150)
     parser.add_argument("--img_size", type=int, default=224)
-    parser.add_argument("--save_path", default="./model_pth/ACDC")
+    parser.add_argument("--save_path", default=str(MODEL_OUTPUT_ROOT))
     parser.add_argument("--n_gpu", type=int, default=1)
     parser.add_argument("--checkpoint", default=None)
     parser.add_argument("--list_dir", default=str(ACDC_ROOT / "lists_ACDC"))

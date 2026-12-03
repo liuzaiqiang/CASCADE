@@ -1,4 +1,10 @@
 import os
+from pathlib import Path
+import sys
+# 支持直接运行脚本和 python -m utils.preprocess_synapse_data 两种方式。
+if __package__ in (None, ''):
+    sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+from lib.project_paths import SYNAPSE_ROOT
 import shutil
 from time import time
 
@@ -13,13 +19,13 @@ splits = ['train', 'test']
 
 for split in splits:
     if(split == 'train'):
-        ct_path = './data/synapse/Abdomen/RawData/TrainSet/img' # set your path to your trainset directory
-        seg_path = './data/synapse/Abdomen/RawData/TrainSet/label' 
-        save_path = './data/synapse/train_npz_new/'
+        ct_path = str(SYNAPSE_ROOT / 'Abdomen/RawData/TrainSet/img') # set your path to your trainset directory
+        seg_path = str(SYNAPSE_ROOT / 'Abdomen/RawData/TrainSet/label') 
+        save_path = str(SYNAPSE_ROOT / 'train_npz_new/')
     else:
-        ct_path = './data/synapse/Abdomen/RawData/TestSet/img' # set your path to your testset directory
-        seg_path = './data/synapse/Abdomen/RawData/TestSet/label'
-        save_path = './data/synapse/test_vol_h5_new/'
+        ct_path = str(SYNAPSE_ROOT / 'Abdomen/RawData/TestSet/img') # set your path to your testset directory
+        seg_path = str(SYNAPSE_ROOT / 'Abdomen/RawData/TestSet/label')
+        save_path = str(SYNAPSE_ROOT / 'test_vol_h5_new/')
     
     if os.path.exists(save_path) is False:
         os.mkdir(save_path)

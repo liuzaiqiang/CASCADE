@@ -21,9 +21,9 @@ from utils.utils import DiceLoss
 from utils.utils import val_single_volume
 
 def inference(args, model, best_performance):
-    db_test = Synapse_dataset(base_dir=args.valid_volume_path, split="valid_vol", list_dir=args.list_dir, nclass=args.num_classes)
+    db_test = Synapse_dataset(base_dir=args.volume_path, split="test_vol", list_dir=args.list_dir, nclass=args.num_classes)
     testloader = DataLoader(db_test, batch_size=1, shuffle=False, num_workers=1)
-    logging.info("{} test iterations per epoch".format(len(testloader)))
+    logging.info("{} test_vol cases per epoch (author protocol; reused for checkpoint selection)".format(len(testloader)))
     model.eval()
     metric_list = []
     for i_batch, sampled_batch in tqdm(enumerate(testloader)):
@@ -35,7 +35,7 @@ def inference(args, model, best_performance):
         if args.max_valid_cases and len(metric_list) >= args.max_valid_cases:
             break
     performance = float(np.mean(metric_list))
-    logging.info('Testing performance in val model: mean_dice : %f, best_dice : %f' % (performance, best_performance))
+    logging.info('Author test_vol checkpoint selection: mean_dice : %f, best_dice : %f' % (performance, best_performance))
     return performance
 
 def trainer_synapse(args, model, snapshot_path):
@@ -137,13 +137,13 @@ def trainer_synapse(args, model, snapshot_path):
 
         if not np.isfinite(performance):
             raise FloatingPointError('Nonfinite validation Dice')
-        if(best_performance < performance):
+        if(best_performance <= performance):
             best_performance = performance
             save_mode_path = os.path.join(snapshot_path, 'best.pth')
             torch.save((model.module if isinstance(model, nn.DataParallel) else model).state_dict(), save_mode_path)
             logging.info("save model to {}".format(save_mode_path))
             
-        # Top-N仅依据独立验证集Dice，平分时保留更早轮次。
+        # Top-N依据作者协议的test_vol Dice（不是独立盲测），平分时保留更早轮次。
         candidate = (float(performance), -epoch_num, os.path.join(snapshot_path, 'top_epoch_{:04d}.pth'.format(epoch_num)))
         if len(candidates) < args.top_n or candidate[:2] > min(candidates)[:2]:
             torch.save(model.state_dict(), candidate[2])

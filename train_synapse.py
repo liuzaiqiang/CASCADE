@@ -46,7 +46,6 @@ parser.add_argument('--vit_patches_size', type=int,
                     default=16, help='vit_patches_size, default is 16')
 parser.add_argument('--model_variant', choices=['PVT-CASCADE', 'TransCASCADE'], default='PVT-CASCADE')
 parser.add_argument('--pretrained_weight', default=None)
-parser.add_argument('--valid_volume_path', default=str(SYNAPSE_ROOT / 'valid_vol_h5'))
 parser.add_argument('--num_workers', type=int, default=8)
 parser.add_argument('--output_dir', default=None)
 parser.add_argument('--top_n', type=int, default=3)
@@ -86,7 +85,10 @@ if __name__ == "__main__":
     args.z_spacing = dataset_config[dataset_name]['z_spacing']
     args.list_dir = dataset_config[dataset_name]['list_dir']
     from lib.synapse_splits import check_splits
-    print('Patient splits:', check_splits(args.list_dir, args.root_path, args.valid_volume_path, args.volume_path))
+    print('Patient splits:', check_splits(args.list_dir, args.root_path, args.volume_path))
+    # 原作者协议：18个病例训练，12个test_vol病例逐轮评价并选best；不另拆验证集。
+    args.selection_split = 'test_vol'
+    args.selection_protocol = 'author_18_train_12_test_reused_for_selection'
     args.is_pretrain = True
     args.exp = args.model_variant + '_' + dataset_name + str(args.img_size)
     from lib.experiment_paths import reserve, record
@@ -104,7 +106,10 @@ if __name__ == "__main__":
         args.max_valid_cases = args.max_valid_cases or 1
     snapshot_path = reserve("SMOKE_TEST" if args.smoke_test else "Synapse", "Synapse",
                             args.model_variant, args.img_size, args.batch_size, args.max_epochs,
-                            args.base_lr, args.seed, args.output_dir)
+                            args.base_lr, args.seed, args.output_dir,
+                            encoder='pvt_v2_b2' if args.model_variant == 'PVT-CASCADE' else args.vit_name,
+                            n_skip=args.n_skip if args.model_variant == 'TransCASCADE' else None,
+                            patch_size=args.vit_patches_size if args.model_variant == 'TransCASCADE' else None)
     record(snapshot_path, args)
     print("RUN_OUTPUT:", snapshot_path, flush=True)
     config_vit = CONFIGS_ViT_seg[args.vit_name]

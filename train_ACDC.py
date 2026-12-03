@@ -1,4 +1,4 @@
-from lib.project_paths import ACDC_ROOT
+from lib.project_paths import ACDC_ROOT, MODEL_OUTPUT_ROOT
 import os
 import logging
 import argparse
@@ -28,7 +28,7 @@ parser.add_argument("--batch_size", type=int, default=12, help="batch size")
 parser.add_argument("--lr", type=float, default=0.0001, help="learning rate")
 parser.add_argument("--max_epochs", type=int, default=150)
 parser.add_argument("--img_size", type=int, default=224)
-parser.add_argument("--save_path", default="./model_pth/ACDC")
+parser.add_argument("--save_path", default=str(MODEL_OUTPUT_ROOT))
 parser.add_argument("--n_gpu", type=int, default=1)
 parser.add_argument("--checkpoint", default=None)
 parser.add_argument("--list_dir", default=str(ACDC_ROOT / "lists_ACDC"))
@@ -72,7 +72,10 @@ from lib.experiment_paths import reserve, record
 if args.n_gpu != 1 or args.num_classes != 4 or args.img_size % 32:
     raise ValueError("ACDC requires single GPU, four classes, image size divisible by 32")
 args.exp = args.model_variant + '_' + str(args.img_size)
-snapshot_path = reserve("ACDC", "ACDC", args.model_variant, args.img_size, args.batch_size, args.max_epochs, args.lr, args.seed, args.save_path)
+snapshot_path = reserve("ACDC", "ACDC", args.model_variant, args.img_size, args.batch_size, args.max_epochs, args.lr, args.seed, args.save_path,
+                        encoder='pvt_v2_b2' if args.model_variant == 'PVT-CASCADE' else args.vit_name,
+                        n_skip=args.n_skip if args.model_variant == 'TransCASCADE' else None,
+                        patch_size=args.vit_patches_size if args.model_variant == 'TransCASCADE' else None)
 record(snapshot_path, args)
 print("RUN_OUTPUT:", snapshot_path, flush=True)
 

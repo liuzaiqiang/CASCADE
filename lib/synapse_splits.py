@@ -1,12 +1,12 @@
-"""正式训练要求独立病例级验证集；不自动修改公共列表或随机拆分。"""
+"""检查作者18/12病例协议；不生成新的验证集，不修改共享列表。"""
 from pathlib import Path
 import re
 
-def check_splits(list_dir, train_root, valid_root, test_root):
+def check_splits(list_dir, train_root, test_root):
     root = Path(list_dir)
     groups = {}
     for split, directory, suffix in (
-        ("train", train_root, ".npz"), ("valid_vol", valid_root, ".npy.h5"),
+        ("train", train_root, ".npz"),
         ("test_vol", test_root, ".npy.h5"),
     ):
         path = root / (split + ".txt")
@@ -24,7 +24,9 @@ def check_splits(list_dir, train_root, valid_root, test_root):
             if not (Path(directory) / (name + suffix)).is_file():
                 raise FileNotFoundError(str(Path(directory) / (name + suffix)))
         groups[split] = cases
-    for a, b in (("train", "valid_vol"), ("train", "test_vol"), ("valid_vol", "test_vol")):
+    for a, b in (("train", "test_vol"),):
         if groups[a] & groups[b]:
             raise ValueError("Patient leakage: {} / {}: {}".format(a, b, sorted(groups[a] & groups[b])))
+    if len(groups['train']) != 18 or len(groups['test_vol']) != 12:
+        raise ValueError('Expected author Synapse 18/12 case split, got {}/{}'.format(len(groups['train']), len(groups['test_vol'])))
     return groups

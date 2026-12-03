@@ -45,7 +45,7 @@ parser.add_argument('--vit_patches_size', type=int, default=16, help='vit_patche
 parser.add_argument('--model_variant', choices=['PVT-CASCADE', 'TransCASCADE'], default='PVT-CASCADE')
 parser.add_argument('--pretrained_weight', default=None)
 parser.add_argument('--checkpoint', required=True)
-parser.add_argument('--eval_split', choices=['test_vol','valid_vol'], default='test_vol')
+parser.add_argument('--eval_split', choices=['test_vol'], default='test_vol')
 parser.add_argument('--output_dir', default=None)
 parser.add_argument('--max_cases', type=int, default=0)
 parser.add_argument('--save_png', action='store_true')
@@ -175,7 +175,7 @@ if __name__ == "__main__":
 
     from datetime import datetime
     if args.max_cases and args.eval_split == 'test_vol':
-        raise ValueError('Use validation for limited debugging, not final test')
+        raise ValueError('Limited case evaluation is not a full author-protocol test')
     test_save_path = args.output_dir or os.path.join(snapshot_path, 'evaluations', args.eval_split + '_' + datetime.now().strftime('%Y%m%d%H%M%S%f'))
     os.makedirs(test_save_path, exist_ok=False)
     inference(args, net, test_save_path)

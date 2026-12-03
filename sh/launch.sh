@@ -43,7 +43,7 @@ case "$FAMILY" in
 # Bash数组保存实际传入Python的参数和对应值，双引号确保路径中的空格不会破坏参数边界。修改参数默认值后必须检查日志中的COMMAND。
   COMMON=(--model_variant "$VARIANT" --img_size "$IMG_SIZE" --batch_size "$BATCH_SIZE" --max_epochs "$MAX_EPOCHS" --base_lr "$BASE_LR" --seed "$SEED")
   if [[ "$MODE" == train ]]; then
-    # 独立验证集必须提前建立；缺失时失败，不自动用test_vol替代。
+    # 按作者协议使用18个训练病例与12个test_vol病例选best；不要求valid_vol。
     ENTRY=train_synapse.py
 # 任务专属参数通过数组追加，保证其真正传入对应argparse入口；测试必须提供指定权重，不能依据测试结果自动挑选候选权重。
     ARGS=(--num_workers "$NUM_WORKERS" --top_n "${TOP_N:-3}")

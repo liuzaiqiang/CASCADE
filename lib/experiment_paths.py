@@ -6,18 +6,22 @@ import subprocess
 import sys
 from datetime import datetime
 from pathlib import Path
-from lib.project_paths import PROJECT_ROOT
+from lib.project_paths import PROJECT_ROOT, MODEL_OUTPUT_ROOT
 
 def safe(value):
     return re.sub(r"[^A-Za-z0-9._+-]", "-", str(value)).strip(".") or "na"
 
-def reserve(family, dataset, variant, size, batch, epochs, lr, seed, output=None):
-    root = Path(output or PROJECT_ROOT / "model_pth").expanduser().resolve()
+def reserve(family, dataset, variant, size, batch, epochs, lr, seed, output=None, *, encoder=None, optimizer='AdamW', n_skip=None, patch_size=None):
+    root = Path(output or MODEL_OUTPUT_ROOT).expanduser().resolve()
     if root.name.lower() == family.lower():
         root = root.parent
     base = root / family / ("dataset_" + safe(dataset)) / ("model_" + safe(variant))
-    for key, value in (("img", size), ("batch", batch), ("epochs", epochs), ("lr", lr), ("seed", seed)):
-        base = base / (key + "_" + safe(value))
+    # 与EMCAD一致：稳定参数逐层拼接；使用实际解析后的参数，而非shell中尚未被覆盖的默认值。
+    if encoder is not None:
+        base = base / ("encoder_" + safe(encoder))
+    for key, value in (("img", size), ("batch", batch), ("epochs", epochs), ("optimizer", optimizer), ("lr", lr), ("skip", n_skip), ("vitpatch", patch_size), ("seed", seed)):
+        if value is not None:
+            base = base / (key + "_" + safe(value))
     stamp = datetime.now().strftime("%Y%m%d%H%M%S%f")
     result = base / stamp
     result.mkdir(parents=True, exist_ok=False)

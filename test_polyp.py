@@ -13,7 +13,7 @@ if __name__ == '__main__':
     method_name = 'PolypPVT-CASCADE'
     parser = argparse.ArgumentParser()
     parser.add_argument('--testsize', type=int, default=352, help='testing size')
-    parser.add_argument('--pth_path', type=str, default='./model_pth/'+method_name+'/'+method_name+'.pth')
+    parser.add_argument('--pth_path', type=str, required=True)
     parser.add_argument('--dataset_name', default='ColonDB')
     parser.add_argument('--data_root', default=str(POLYP_ROOT))
     parser.add_argument('--output_dir', required=True)

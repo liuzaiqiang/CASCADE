@@ -1,4 +1,4 @@
-from lib.project_paths import POLYP_ROOT
+from lib.project_paths import POLYP_ROOT, MODEL_OUTPUT_ROOT
 import os
 import numpy as np
 import argparse
@@ -187,7 +187,7 @@ if __name__ == '__main__':
                         help='independent validation split; never pass a test split')
 
     parser.add_argument('--train_save', type=str,
-                        default='./model_pth/')
+                        default=str(MODEL_OUTPUT_ROOT))
 
     parser.add_argument('--dataset_name', default='ColonDB')
     parser.add_argument('--seed', type=int, default=2222)
@@ -209,7 +209,7 @@ if __name__ == '__main__':
     from lib.experiment_paths import reserve, record
     from lib.polyp_splits import check_polyp_splits
     check_polyp_splits(opt.train_path, opt.val_path)
-    opt.train_save = os.path.join(reserve('Polyp', opt.dataset_name, 'PVT-CASCADE', opt.img_size, opt.batchsize, opt.epoch, opt.lr, opt.seed, opt.train_save), '')
+    opt.train_save = os.path.join(reserve('Polyp', opt.dataset_name, 'PVT-CASCADE', opt.img_size, opt.batchsize, opt.epoch, opt.lr, opt.seed, opt.train_save, encoder='pvt_v2_b2', optimizer=opt.optimizer), '')
     record(opt.train_save, opt)
     print('RUN_OUTPUT:', opt.train_save, flush=True)
     logging.basicConfig(filename='train_log_'+model_name+'.log',

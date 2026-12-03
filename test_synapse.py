@@ -166,7 +166,6 @@ if __name__ == "__main__":
             raise ValueError('Smoke-test checkpoint cannot be evaluated on final test split')
         if Path(args.volume_path).resolve() != Path(config['volume_path']).resolve():
             raise ValueError('Test volume path differs from recorded training protocol')
-    net.load_state_dict(torch.load(snapshot, map_location='cpu'), strict=True)
     snapshot_name = snapshot_path.split('/')[-1]
 
     from datetime import datetime
@@ -176,6 +175,9 @@ if __name__ == "__main__":
     os.makedirs(test_save_path, exist_ok=False)
     from lib.experiment_paths import record
     record(test_save_path, args, phase='test', family='synapse', checkpoint=snapshot)
+    from lib.file_load_audit import audit_load
+    with audit_load('segmentation_checkpoint', snapshot, purpose='test', strict=True):
+        net.load_state_dict(torch.load(snapshot, map_location='cpu'), strict=True)
     logging.basicConfig(filename=os.path.join(test_save_path, "test.log"), level=logging.INFO, format='[%(asctime)s.%(msecs)03d] %(message)s', datefmt='%H:%M:%S')
     logging.getLogger().addHandler(logging.StreamHandler(sys.stdout))
     logging.info(str(args))

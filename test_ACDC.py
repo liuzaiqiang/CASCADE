@@ -114,7 +114,6 @@ if __name__ == "__main__":
     if args.model_variant == 'TransCASCADE':
         check_checkpoint(snapshot, {'vit_name': args.vit_name, 'n_skip': args.n_skip, 'vit_patches_size': args.vit_patches_size})
     snapshot_path = os.path.dirname(snapshot)
-    net.load_state_dict(torch.load(snapshot, map_location='cpu'), strict=True)
     snapshot_name = snapshot_path.split('/')[-1]
 
     from datetime import datetime
@@ -122,6 +121,9 @@ if __name__ == "__main__":
     os.makedirs(test_save_path, exist_ok=False)
     from lib.experiment_paths import record
     record(test_save_path, args, phase='test', family='acdc', checkpoint=snapshot)
+    from lib.file_load_audit import audit_load
+    with audit_load('segmentation_checkpoint', snapshot, purpose='test', strict=True):
+        net.load_state_dict(torch.load(snapshot, map_location='cpu'), strict=True)
     logging.basicConfig(filename=os.path.join(test_save_path, "test.log"), level=logging.INFO, format='[%(asctime)s.%(msecs)03d] %(message)s', datefmt='%H:%M:%S')
     logging.getLogger().addHandler(logging.StreamHandler(sys.stdout))
     logging.info(str(args))

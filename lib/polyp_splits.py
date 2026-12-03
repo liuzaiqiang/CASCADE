@@ -1,6 +1,7 @@
 """只读检查内部划分的文件身份；不能替代患者/视频序列级划分审计。"""
 from pathlib import Path
 import hashlib
+from lib.file_load_audit import audit_load
 
 def check_polyp_splits(train, valid):
     def scan(root):
@@ -17,7 +18,10 @@ def check_polyp_splits(train, valid):
             index[subdir] = result
         if not index["images"] or index["images"].keys() != index["masks"].keys():
             raise ValueError("Unmatched or empty image/mask set: " + str(root))
-        hashes = {hashlib.sha256(p.read_bytes()).hexdigest() for p in index["images"].values()}
+        hashes = set()
+        for path in index["images"].values():
+            with audit_load('Polyp_split_image_hash', path, group=path.parent, first_sample=True):
+                hashes.add(hashlib.sha256(path.read_bytes()).hexdigest())
         return set(index["images"]), hashes
     a, ah = scan(train)
     b, bh = scan(valid)

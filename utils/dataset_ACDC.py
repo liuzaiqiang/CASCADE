@@ -8,6 +8,7 @@ import torch
 from scipy import ndimage
 from scipy.ndimage.interpolation import zoom
 from torch.utils.data import Dataset
+from lib.file_load_audit import audit_load
 
 
 def random_rot_flip(image, label):
@@ -52,10 +53,13 @@ class ACDCdataset(Dataset):
     def __init__(self, base_dir, list_dir, split, transform=None):
         self.transform = transform  # using transform in torch!
         self.split = split
-        with open(os.path.join(list_dir, self.split+'.txt'), encoding="utf-8") as stream:
-            self.sample_list = [line.strip() for line in stream if line.strip()]
-        if not self.sample_list:
-            raise ValueError("Empty ACDC split: " + self.split)
+        list_path = os.path.join(list_dir, self.split+'.txt')
+        with audit_load('ACDC_split_list', list_path, split=self.split) as audit:
+            with open(list_path, encoding="utf-8") as stream:
+                self.sample_list = [line.strip() for line in stream if line.strip()]
+            if not self.sample_list:
+                raise ValueError("Empty ACDC split: " + self.split)
+            audit['sample_count'] = len(self.sample_list)
         self.data_dir = base_dir
 
     def __len__(self):
@@ -65,13 +69,21 @@ class ACDCdataset(Dataset):
         if self.split == "train" or self.split == "valid":
             slice_name = self.sample_list[idx].strip('\n')
             data_path = os.path.join(self.data_dir, self.split, slice_name)
-            with np.load(data_path, allow_pickle=False) as data:
-                image, label = data['img'], data['label']
+            with audit_load('ACDC_sample_'+self.split, data_path, group=os.path.dirname(data_path),
+                            split=self.split, first_sample=True, format='NPZ') as audit:
+                with np.load(data_path, allow_pickle=False) as data:
+                    image, label = data['img'], data['label']
+                audit.update(image_shape=list(image.shape), label_shape=list(label.shape),
+                             image_dtype=str(image.dtype), label_dtype=str(label.dtype))
         else:
             vol_name = self.sample_list[idx].strip('\n')
             filepath = self.data_dir + "/{}".format(vol_name)
-            with np.load(filepath, allow_pickle=False) as data:
-                image, label = data['img'], data['label']
+            with audit_load('ACDC_sample_'+self.split, filepath, group=os.path.dirname(filepath),
+                            split=self.split, first_sample=True, format='NPZ') as audit:
+                with np.load(filepath, allow_pickle=False) as data:
+                    image, label = data['img'], data['label']
+                audit.update(image_shape=list(image.shape), label_shape=list(label.shape),
+                             image_dtype=str(image.dtype), label_dtype=str(label.dtype))
 
         sample = {'image': image, 'label': label}
         if self.transform and self.split == "train":

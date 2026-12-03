@@ -7,6 +7,7 @@ import cv2
 from scipy import ndimage
 from scipy.ndimage.interpolation import zoom
 from torch.utils.data import Dataset
+from lib.file_load_audit import audit_load
 
 
 def random_rot_flip(image, label):
@@ -51,10 +52,13 @@ class Synapse_dataset(Dataset):
     def __init__(self, base_dir, list_dir, split, nclass=9, transform=None):
         self.transform = transform  # using transform in torch!
         self.split = split
-        with open(os.path.join(list_dir, self.split+'.txt'), encoding="utf-8") as stream:
-            self.sample_list = [line.strip() for line in stream if line.strip()]
-        if not self.sample_list:
-            raise ValueError("Empty Synapse split: " + self.split)
+        list_path = os.path.join(list_dir, self.split+'.txt')
+        with audit_load('Synapse_split_list', list_path, split=self.split) as audit:
+            with open(list_path, encoding="utf-8") as stream:
+                self.sample_list = [line.strip() for line in stream if line.strip()]
+            if not self.sample_list:
+                raise ValueError("Empty Synapse split: " + self.split)
+            audit['sample_count'] = len(self.sample_list)
         self.data_dir = base_dir
         self.nclass = nclass
 
@@ -65,8 +69,12 @@ class Synapse_dataset(Dataset):
         if self.split == "train":
             slice_name = self.sample_list[idx].strip('\n')
             data_path = os.path.join(self.data_dir, slice_name+'.npz')
-            with np.load(data_path, allow_pickle=False) as data:
-                image, label = data['image'], data['label']
+            with audit_load('Synapse_sample_'+self.split, data_path, group=os.path.dirname(data_path),
+                            split=self.split, first_sample=True, format='NPZ') as audit:
+                with np.load(data_path, allow_pickle=False) as data:
+                    image, label = data['image'], data['label']
+                audit.update(image_shape=list(image.shape), label_shape=list(label.shape),
+                             image_dtype=str(image.dtype), label_dtype=str(label.dtype))
             #print(image.shape)
             #image = np.reshape(image, (512, 512))
             #image = cv2.cvtColor(image, cv2.COLOR_GRAY2RGB)
@@ -77,8 +85,12 @@ class Synapse_dataset(Dataset):
         else:
             vol_name = self.sample_list[idx].strip('\n')
             filepath = self.data_dir + "/{}.npy.h5".format(vol_name)
-            with h5py.File(filepath, 'r') as data:
-                image, label = data['image'][:], data['label'][:]
+            with audit_load('Synapse_sample_'+self.split, filepath, group=os.path.dirname(filepath),
+                            split=self.split, first_sample=True, format='H5') as audit:
+                with h5py.File(filepath, 'r') as data:
+                    image, label = data['image'][:], data['label'][:]
+                audit.update(image_shape=list(image.shape), label_shape=list(label.shape),
+                             image_dtype=str(image.dtype), label_dtype=str(label.dtype))
             #image = np.reshape(image, (image.shape[2], 512, 512))
             #label = np.reshape(label, (label.shape[2], 512, 512))
             #label[label==5]= 0

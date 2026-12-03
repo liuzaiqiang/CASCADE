@@ -130,8 +130,10 @@ if __name__ == "__main__":
         net = PVT_CASCADE(n_class=args.num_classes, pretrained_path=args.pretrained_weight).cuda()
     else:
         net = TransCASCADE(config_vit, img_size=args.img_size, num_classes=config_vit.n_classes).cuda()
-        with np.load(args.pretrained_weight or config_vit.pretrained_path, allow_pickle=False) as weights:
-            net.load_from(weights=weights)
+        from lib.file_load_audit import audit_load
+        with audit_load('encoder_pretrained', actual_pretrained, encoder=args.vit_name, loader='ViT load_from'):
+            with np.load(args.pretrained_weight or config_vit.pretrained_path, allow_pickle=False) as weights:
+                net.load_from(weights=weights)
     #net = PVT_CASCADE(n_class=config_vit.n_classes).cuda() # model initialization for PVT-CASCADE. comment above two lines if use PVT-CASCADE
 
     trainer = {'Synapse': trainer_synapse,}

@@ -5,6 +5,7 @@ import torchvision.transforms as transforms
 import numpy as np
 import random
 import torch
+from lib.file_load_audit import audit_load
 
 
 class PolypDataset(data.Dataset):
@@ -73,9 +74,11 @@ class PolypDataset(data.Dataset):
         images = []
         gts = []
         for img_path, gt_path in zip(self.images, self.gts):
-            with Image.open(img_path) as img, Image.open(gt_path) as gt:
-                if img.size != gt.size:
-                    raise ValueError('Image/mask size mismatch: ' + img_path + ' / ' + gt_path)
+            with audit_load('Polyp_pair_header', img_path, group=os.path.dirname(img_path),
+                            mask_path=gt_path, first_sample=True):
+                with Image.open(img_path) as img, Image.open(gt_path) as gt:
+                    if img.size != gt.size:
+                        raise ValueError('Image/mask size mismatch: ' + img_path + ' / ' + gt_path)
             if os.path.splitext(os.path.basename(img_path))[0] != os.path.splitext(os.path.basename(gt_path))[0]:
                 raise ValueError('Image/mask ID mismatch: ' + img_path + ' / ' + gt_path)
             images.append(img_path)
@@ -84,15 +87,20 @@ class PolypDataset(data.Dataset):
         self.gts = gts
 
     def rgb_loader(self, path):
-        with open(path, 'rb') as f:
-            img = Image.open(f)
-            return img.convert('RGB')
+        with audit_load('Polyp_image', path, group=os.path.dirname(path), first_sample=True) as audit:
+            with open(path, 'rb') as f:
+                img = Image.open(f)
+                decoded = img.convert('RGB')
+            audit.update(size=list(decoded.size), mode=decoded.mode)
+            return decoded
 
     def binary_loader(self, path):
-        with open(path, 'rb') as f:
-            img = Image.open(f)
-            # return img.convert('1')
-            return img.convert('L')
+        with audit_load('Polyp_mask', path, group=os.path.dirname(path), first_sample=True) as audit:
+            with open(path, 'rb') as f:
+                img = Image.open(f)
+                decoded = img.convert('L')
+            audit.update(size=list(decoded.size), mode=decoded.mode)
+            return decoded
 
     def convert2polar(self, img, gt):
     
@@ -156,9 +164,11 @@ class test_dataset:
         for a, b in zip(self.images, self.gts):
             if os.path.splitext(os.path.basename(a))[0] != os.path.splitext(os.path.basename(b))[0]:
                 raise ValueError('Image/mask ID mismatch: ' + a + ' / ' + b)
-            with Image.open(a) as im, Image.open(b) as gt:
-                if im.size != gt.size:
-                    raise ValueError('Image/mask size mismatch: ' + a)
+            with audit_load('Polyp_pair_header', a, group=os.path.dirname(a),
+                            mask_path=b, first_sample=True):
+                with Image.open(a) as im, Image.open(b) as gt:
+                    if im.size != gt.size:
+                        raise ValueError('Image/mask size mismatch: ' + a)
         self.size = len(self.images)
         self.index = 0
 
@@ -173,11 +183,17 @@ class test_dataset:
         return image, gt, name
 
     def rgb_loader(self, path):
-        with open(path, 'rb') as f:
-            img = Image.open(f)
-            return img.convert('RGB')
+        with audit_load('Polyp_image', path, group=os.path.dirname(path), first_sample=True) as audit:
+            with open(path, 'rb') as f:
+                img = Image.open(f)
+                decoded = img.convert('RGB')
+            audit.update(size=list(decoded.size), mode=decoded.mode)
+            return decoded
 
     def binary_loader(self, path):
-        with open(path, 'rb') as f:
-            img = Image.open(f)
-            return img.convert('L')
+        with audit_load('Polyp_mask', path, group=os.path.dirname(path), first_sample=True) as audit:
+            with open(path, 'rb') as f:
+                img = Image.open(f)
+                decoded = img.convert('L')
+            audit.update(size=list(decoded.size), mode=decoded.mode)
+            return decoded

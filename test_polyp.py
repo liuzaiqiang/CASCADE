@@ -25,9 +25,6 @@ if __name__ == '__main__':
     
     model = PVT_CASCADE(pretrained=False)
     model.cuda()
-    model.load_state_dict(torch.load(opt.pth_path, map_location='cpu'), strict=True)
-    
-    model.eval()
     
     for _data_name in [opt.dataset_name]:
 
@@ -40,6 +37,10 @@ if __name__ == '__main__':
         os.makedirs(save_path, exist_ok=False)
         from lib.experiment_paths import record
         record(save_path, opt, phase='test', family='polyp', checkpoint=opt.pth_path)
+        from lib.file_load_audit import audit_load
+        with audit_load('segmentation_checkpoint', opt.pth_path, purpose='test', strict=True):
+            model.load_state_dict(torch.load(opt.pth_path, map_location='cpu'), strict=True)
+        model.eval()
         
         print('Evaluating ' + data_path)
         

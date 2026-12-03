@@ -98,6 +98,8 @@ def _runtime_environment():
 
 def record(directory, args, *, phase="train", family=None, pretrained=None, checkpoint=None):
     # 原有顶层参数保持兼容；新增_provenance区分实际路径、运行环境与Shell传入值。
+    from lib.file_load_audit import configure_file_audit
+    configure_file_audit(directory)
     config = dict(vars(args))
     git_status = _command(["git", "status", "--porcelain", "--untracked-files=no"])
     config.update(git_commit=_command(["git", "rev-parse", "HEAD"]), python=sys.version, argv=list(sys.argv))
@@ -160,13 +162,15 @@ def record_model_runtime(directory, model, *, optimizer=None, loaders=None, deta
 
 def check_checkpoint(path, expected):
     path = Path(path).expanduser().resolve()
-    if not path.is_file():
-        raise FileNotFoundError(str(path))
+    from lib.file_load_audit import audit_load
     config_path = path.parent / "config.json"
-    if not config_path.is_file():
-        raise FileNotFoundError("Missing training config: " + str(config_path))
-    config = json.loads(config_path.read_text(encoding="utf-8"))
-    for key, value in expected.items():
-        if config.get(key) != value:
-            raise ValueError("Checkpoint config mismatch: {}: {} != {}".format(key, config.get(key), value))
+    with audit_load("checkpoint_config", config_path, checkpoint=str(path), checked_fields=list(expected)):
+        if not path.is_file():
+            raise FileNotFoundError(str(path))
+        if not config_path.is_file():
+            raise FileNotFoundError("Missing training config: " + str(config_path))
+        config = json.loads(config_path.read_text(encoding="utf-8"))
+        for key, value in expected.items():
+            if config.get(key) != value:
+                raise ValueError("Checkpoint config mismatch: {}: {} != {}".format(key, config.get(key), value))
     return str(path)

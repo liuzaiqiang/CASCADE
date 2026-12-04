@@ -39,3 +39,6 @@ paper默认恢复完整联合训练、五测试集逐图Soft Dice加权选best�
 
 ## CASCADE 专用息肉内部划分目录
 Python 与 Shell 的默认内部划分根统一改为 `data/polyp/cascade_polyp_target`，与其他模型隔离；训练、测试通过统一根解析，队列继续恢复实际训练配置。作者 paper 协议的 TrainDataset/TestDataset 不变，保留显式路径覆盖。不修改网络结构、数据划分内容或评价逻辑。
+
+## CASCADE 作者协议专用数据目录
+默认 paper 模式的训练目录从 `data/polyp/TrainDataset` 改为 `data/polyp/cascade_polyp_TrainDataset`，测试目录从 `data/polyp/TestDataset` 改为 `data/polyp/cascade_polyp_TestDataset`。官方数据包解压后仅重命名这两个目录，保留内部文件和五个测试子目录；上四级共享根、显式根覆盖、internal 目录、训练及 Best 选择规则均不变。

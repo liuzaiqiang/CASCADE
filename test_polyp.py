@@ -57,7 +57,7 @@ if __name__ == '__main__':
 
         ##### put data_path here #####
         if opt.polyp_protocol == 'paper':
-            data_path = str(Path(opt.paper_root) / 'TestDataset' / _data_name)
+            data_path = str(Path(opt.paper_root) / 'cascade_polyp_TestDataset' / _data_name)
             if len(pair_index(data_path)) != config["paper_counts"][_data_name]:
                 raise ValueError('Unexpected paper test count: ' + _data_name)
         else:

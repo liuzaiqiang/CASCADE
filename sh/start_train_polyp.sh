@@ -18,7 +18,7 @@ export CONDA_ENV_PREFIX="${CONDA_ENV_PREFIX-${CONDA_BASE:+$CONDA_BASE/envs/casca
 # 1仅在最后一轮保存last.pth，0禁用额外最终权重；不改变best或Top-N的排名规则。
 export SAVE_LAST="${SAVE_LAST:-1}"
 # internal：单数据集独立train/val/test；paper：Kvasir+ClinicDB联合训练，再统一测试五个benchmark。
-# PAPER_POLYP_ROOT默认上四级data/polyp，要求官方TrainDataset、TestDataset；不使用cascade_polyp_target内部划分混替。
+# PAPER_POLYP_ROOT默认上四级data/polyp，要求官方cascade_polyp_TrainDataset、cascade_polyp_TestDataset；不使用cascade_polyp_target内部划分混替。
 export POLYP_PROTOCOL="${POLYP_PROTOCOL:-paper}"
 # PAPER_TRAIN_PATH可覆盖完整官方训练池；paper不接受独立val。
 # export PAPER_POLYP_ROOT="/absolute/path/to/polyp"

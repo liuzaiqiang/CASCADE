@@ -16,7 +16,7 @@ class PolypProtocolTests(unittest.TestCase):
         for n, clinic in ((1448, 64), (1450, 62)):
             with self.subTest(n=n), tempfile.TemporaryDirectory() as tmp:
                 root = Path(tmp)
-                train, test = root / "TrainDataset", root / "TestDataset"
+                train, test = root / "cascade_polyp_TrainDataset", root / "cascade_polyp_TestDataset"
                 self.make_pairs(train, n)
                 expected = dict(PAPER_TEST_COUNTS, **{"CVC-ClinicDB": clinic})
                 for name, count in expected.items():

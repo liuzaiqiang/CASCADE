@@ -128,7 +128,7 @@ SMOKE_TEST=1 MAX_TEST_CASES=1 SAVE_PNG=1 CHECKPOINT=/actual/smoke/run/last.pth b
 ## 当前生效：严格复现作者的默认协议（覆盖此前历史说明）
 - Synapse、ACDC默认TransCASCADE，显式MODEL_VARIANT=PVT-CASCADE可复现论文另一变体；224输入，batch 24/12，150轮，AdamW 1e-4。
 - Synapse原18/12协议，关闭Top-N时按作者Dice >= best覆盖best.pth；用户指定的Top-N仍默认开启、只按Dice排名。ACDC原作者验证Dice严格超过0.8初始门槛或历史best才保存best.pth。未达到门槛时无best是预期行为。
-- Polyp默认paper，使用官方TrainDataset全量联合训练，不划独立val；每轮按作者顺序在5个TestDataset计算逐图Soft Dice（四位小数），按图像数加权，严格超过历史best（初值0）保存PolypPVT-CASCADE.pth及当轮历史best。训练后统一用该best测试5个数据集，计算Hard Dice/IoU。不得将此结果称为独立盲测。
+- Polyp默认paper，使用官方cascade_polyp_TrainDataset全量联合训练，不划独立val；每轮按作者顺序在5个cascade_polyp_TestDataset计算逐图Soft Dice（四位小数），按图像数加权，严格超过历史best（初值0）保存PolypPVT-CASCADE.pth及当轮历史best。训练后统一用该best测试5个数据集，计算Hard Dice/IoU。不得将此结果称为独立盲测。
 - 仍可显式POLYP_PROTOCOL=internal进行非论文单数据集独立对照；不得混报两种协议。旧paper固定末轮或独立val的权重不得用于当前作者协议测试，需重训。
 - Loss仅用于训练与日志，不用于选择权重。SAVE_LAST保留用户要求的末轮独立权重；不替代Best。
 - 公共data和pretrained_pth默认从项目根上四级读取，训练/测试日志、权重目录和队列机制保留。
@@ -148,8 +148,8 @@ POLYP_PROTOCOL=internal DATASET_NAME=ColonDB bash sh/start_train_polyp.sh
 POLYP_PROTOCOL=internal DATASET_NAME=ColonDB CHECKPOINT=/actual/run/PolypPVT-CASCADE.pth bash sh/start_test_polyp.sh
 ```
 
-Polyp作者预处理包：https://drive.google.com/file/d/1pFxb9NbM8mj_rlSawTlcXG1OdVGAbRQC/view 。默认data/polyp/TrainDataset与TestDataset/{CVC-300,CVC-ClinicDB,Kvasir,CVC-ColonDB,ETIS-LaribPolypDB}，每个均含images/masks；PAPER_POLYP_ROOT可覆盖根目录。两种已公开计数1448/800（ClinicDB 64）或1450/798（ClinicDB 62）均可，必须使用作者数据包实际划分，不自行凑数。训练计数写入config.json，五集最终测试复用。同一作者后续G-CASCADE补充材料：https://openaccess.thecvf.com/content/WACV2024/supplemental/Rahman_G-CASCADE_Efficient_Cascaded_WACV_2024_supplemental.pdf 。原作者Soft Dice选权重涉及测试集复用，代码日志明确提示。真实GPU验收未运行。
+Polyp作者预处理包：https://drive.google.com/file/d/1pFxb9NbM8mj_rlSawTlcXG1OdVGAbRQC/view 。默认data/polyp/cascade_polyp_TrainDataset与cascade_polyp_TestDataset/{CVC-300,CVC-ClinicDB,Kvasir,CVC-ColonDB,ETIS-LaribPolypDB}，每个均含images/masks；PAPER_POLYP_ROOT可覆盖根目录。两种已公开计数1448/800（ClinicDB 64）或1450/798（ClinicDB 62）均可，必须使用作者数据包实际划分，不自行凑数。训练计数写入config.json，五集最终测试复用。同一作者后续G-CASCADE补充材料：https://openaccess.thecvf.com/content/WACV2024/supplemental/Rahman_G-CASCADE_Efficient_Cascaded_WACV_2024_supplemental.pdf 。原作者Soft Dice选权重涉及测试集复用，代码日志明确提示。真实GPU验收未运行。
 
 
 ### CASCADE 专用 Polyp 内部划分目录
-`POLYP_PROTOCOL=internal` 默认读取项目根上四级的 `data/polyp/cascade_polyp_target/<DATASET_NAME>/{train,val,test}/{images,masks}`。不再默认读取其他模型共享的 `data/polyp/target`；`POLYP_ROOT` 仍支持显式覆盖。作者默认 paper 协议的 `data/polyp/TrainDataset` 和 `data/polyp/TestDataset` 路径不变。请在服务器上准备 CASCADE 专用划分，不要直接移动其他模型仍在使用的数据目录。
+`POLYP_PROTOCOL=internal` 默认读取项目根上四级的 `data/polyp/cascade_polyp_target/<DATASET_NAME>/{train,val,test}/{images,masks}`。不再默认读取其他模型共享的 `data/polyp/target`；`POLYP_ROOT` 仍支持显式覆盖。作者默认 paper 协议现读取 `data/polyp/cascade_polyp_TrainDataset` 和 `data/polyp/cascade_polyp_TestDataset`；下载官方数据包后，将原始两个目录重命名或复制为上述专用目录，内部结构保持不变。请在服务器上准备 CASCADE 专用划分，不要直接移动其他模型仍在使用的数据目录。

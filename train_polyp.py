@@ -205,7 +205,7 @@ if __name__ == '__main__':
     parser.add_argument('--pretrained_weight', default=None)
     parser.add_argument('--save_last', type=int, choices=[0, 1], default=1)
     parser.add_argument('--polyp_protocol', choices=['internal', 'paper'], default='paper')
-    parser.add_argument('--paper_root', default=None, help='Author polyp root containing TrainDataset and TestDataset')
+    parser.add_argument('--paper_root', default=None, help='Author polyp root containing cascade_polyp_TrainDataset and cascade_polyp_TestDataset')
     opt = parser.parse_args()
     from pathlib import Path
     from lib.project_paths import DATA_ROOT
@@ -214,13 +214,13 @@ if __name__ == '__main__':
     if opt.polyp_protocol == 'paper':
         opt.dataset_name = PAPER_DATASET
         opt.paper_root = str(Path(opt.paper_root or DATA_ROOT / 'polyp').expanduser().resolve())
-        opt.train_path = str(Path(opt.train_path or Path(opt.paper_root) / 'TrainDataset').expanduser().resolve())
+        opt.train_path = str(Path(opt.train_path or Path(opt.paper_root) / 'cascade_polyp_TrainDataset').expanduser().resolve())
         if opt.val_path:
-            raise ValueError('Paper protocol uses the full official training pool and five TestDataset benchmarks for best selection; use explicit internal mode for independent validation')
-        opt.test_path = str(Path(opt.paper_root) / 'TestDataset')
+            raise ValueError('Paper protocol uses the full official training pool and five cascade_polyp_TestDataset benchmarks for best selection; use explicit internal mode for independent validation')
+        opt.test_path = str(Path(opt.paper_root) / 'cascade_polyp_TestDataset')
         opt.paper_counts = inspect_paper_protocol(opt.train_path, opt.test_path)
         opt.checkpoint_policy = 'author_test_soft_dice'
-        opt.selection_split = 'TestDataset'
+        opt.selection_split = 'cascade_polyp_TestDataset'
         print('PAPER_PROTOCOL:', opt.paper_counts, 'CHECKPOINT_POLICY:', opt.checkpoint_policy, flush=True)
         print('WARNING: Author protocol reuses test labels for checkpoint selection; results are not independent blind-test estimates.', flush=True)
     else:

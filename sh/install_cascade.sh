@@ -191,7 +191,7 @@ if [[ -e "$CONDA_ENV_PREFIX" || -L "$CONDA_ENV_PREFIX" ]]; then
         # 将当前参数、状态或错误写入日志，便于定位执行到哪一步。
         echo '[INFO] Resuming managed CASCADE environment; completed stages will be reused.'
         # 判断此条件是否成立，按结果进入对应分支；不满足则继续备用处理。
-        if "$CONDA_ENV_PREFIX/bin/python" -I -c 'import sys, importlib.metadata as m; assert sys.version_info[:3] == (3,8,20); assert all(m.version(k)==v for k,v in {"numpy":"1.24.4","scipy":"1.10.1","SimpleITK":"2.3.1","MedPy":"0.5.1"}.items())'; then
+        if "$CONDA_ENV_PREFIX/bin/python" -I -c 'import sys, importlib.metadata as m; assert sys.version_info[:3] == (3,8,20); assert all(m.version(k)==v for k,v in {"numpy":"1.24.4","scipy":"1.10.1","SimpleITK":"2.3.1"}.items())'; then
             # 设置 NEEDS_CONDA，供后续路径解析、参数传递或状态判断使用；右侧表达式决定实际值。
             NEEDS_CONDA=0
             # 将当前参数、状态或错误写入日志，便于定位执行到哪一步。
@@ -230,7 +230,7 @@ if [[ "$NEEDS_CONDA" == 1 ]]; then
     # 将当前参数、状态或错误写入日志，便于定位执行到哪一步。
     printf 'CONDA_NO_PLUGINS=%s CONDA_SOLVER=%s\n' "$CONDA_NO_PLUGINS" "$CONDA_SOLVER"
     # 设置 specs，供后续路径解析、参数传递或状态判断使用；右侧表达式决定实际值。
-    specs=(python=3.8.20 pip numpy=1.24.4 scipy=1.10.1 simpleitk=2.3.1 medpy=0.5.1)
+    specs=(python=3.8.20 pip numpy=1.24.4 scipy=1.10.1 simpleitk=2.3.1 medpy=0.5.2)
     read -r -a fallback_channels <<< "$CONDA_FALLBACK_CHANNELS"
     # 设置 channels，供后续路径解析、参数传递或状态判断使用；右侧表达式决定实际值。
     channels=("$CONDA_CHANNEL" "${fallback_channels[@]}")
@@ -430,7 +430,7 @@ assert sys.version_info[:3] == (3, 8, 20), sys.version
 for name, expected in {
     "torch": "1.11.0+cu113", "torchvision": "0.12.0+cu113",
     "mmcv-full": "1.6.2", "numpy": "1.24.4", "scipy": "1.10.1",
-    "scikit-image": "0.21.0", "MedPy": "0.5.1", "SimpleITK": "2.3.1",
+    "scikit-image": "0.21.0", "MedPy": "0.5.2", "SimpleITK": "2.3.1",
 }.items():
     actual = metadata.version(name)
     assert actual == expected, (name, actual, expected)
@@ -450,7 +450,7 @@ for name in (
 import numpy as np
 import torch
 from mmcv.ops import nms
-from medpy.metric.binary import dc, hd95
+from medpy.metric.binary import dc, hd95, asd, assd
 assert torch.version.cuda == "11.3", torch.version.cuda
 assert torch.cuda.is_available(), "CUDA unavailable"
 torch.cuda.set_device(0)
@@ -461,6 +461,18 @@ assert np.array_equal(torch.from_numpy(a).numpy(), a)
 mask = np.zeros((8, 8, 8), dtype=np.uint8)
 mask[2:5, 2:5, 2:5] = 1
 assert dc(mask, mask) == 1 and hd95(mask, mask) == 0
+# 使用表面点数量不同的三维掩膜复现旧版 MedPy ASSD 异常；同时检查距离聚合方式。
+large_mask = np.zeros_like(mask)
+large_mask[1:6, 1:6, 1:6] = 1
+small_mask = mask
+# 5×5×5 与 3×3×3 立方体分别有 98 和 26 个表面点（connectivity=1）。
+expected_assd = (98 * asd(large_mask, small_mask) + 26 * asd(small_mask, large_mask)) / 124
+actual_assd = assd(large_mask, small_mask)
+assert np.isfinite(actual_assd) and actual_assd > 0
+assert np.isclose(actual_assd, expected_assd), (actual_assd, expected_assd)
+assert np.isclose(actual_assd, assd(small_mask, large_mask))
+assert assd(mask, mask) == 0
+print("MEDPY ASSD UNEQUAL SURFACES PASS:", actual_assd, flush=True)
 # 真实 GPU 卷积及梯度更新，而不只是检测显卡名称。
 model = torch.nn.Conv2d(3, 8, 3, padding=1).cuda()
 optimizer = torch.optim.AdamW(model.parameters(), lr=1e-3)

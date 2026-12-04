@@ -7,7 +7,7 @@ git pull --ff-only origin codex_fix_1
 python -m compileall -q lib utils train_synapse.py test_synapse.py train_ACDC.py test_ACDC.py train_polyp.py test_polyp.py trainer.py
 for f in sh/*.sh; do bash -n "$f" || exit; done
 ```
-默认公共路径相对于项目根上四级：data/Synapse、data/ACDC、data/polyp/target/ColonDB、pretrained_pth/pvt/pvt_v2_b2.pth。ViT在pretrained_pth/vit/imagenet21k。可通过 DATA_ROOT、PRETRAINED_ROOT、PRETRAINED_WEIGHT 显式覆盖。
+默认公共路径相对于项目根上四级：data/Synapse、data/ACDC、data/polyp/cascade_polyp_target/ColonDB、pretrained_pth/pvt/pvt_v2_b2.pth。ViT在pretrained_pth/vit/imagenet21k。可通过 DATA_ROOT、PRETRAINED_ROOT、PRETRAINED_WEIGHT 显式覆盖。
 Synapse 按原作者README和trainer.py使用18个训练病例、12个test_vol病例；只检查train.txt/test_vol.txt及对应NPZ/H5，不要求valid_vol.txt或valid_vol_h5。每轮在12病例上评价并选best，报告必须说明该集合参与模型选择，不是独立盲测。
 ```bash
 SMOKE_TEST=1 bash sh/start_train_synapse.sh
@@ -149,3 +149,7 @@ POLYP_PROTOCOL=internal DATASET_NAME=ColonDB CHECKPOINT=/actual/run/PolypPVT-CAS
 ```
 
 Polyp作者预处理包：https://drive.google.com/file/d/1pFxb9NbM8mj_rlSawTlcXG1OdVGAbRQC/view 。默认data/polyp/TrainDataset与TestDataset/{CVC-300,CVC-ClinicDB,Kvasir,CVC-ColonDB,ETIS-LaribPolypDB}，每个均含images/masks；PAPER_POLYP_ROOT可覆盖根目录。两种已公开计数1448/800（ClinicDB 64）或1450/798（ClinicDB 62）均可，必须使用作者数据包实际划分，不自行凑数。训练计数写入config.json，五集最终测试复用。同一作者后续G-CASCADE补充材料：https://openaccess.thecvf.com/content/WACV2024/supplemental/Rahman_G-CASCADE_Efficient_Cascaded_WACV_2024_supplemental.pdf 。原作者Soft Dice选权重涉及测试集复用，代码日志明确提示。真实GPU验收未运行。
+
+
+### CASCADE 专用 Polyp 内部划分目录
+`POLYP_PROTOCOL=internal` 默认读取项目根上四级的 `data/polyp/cascade_polyp_target/<DATASET_NAME>/{train,val,test}/{images,masks}`。不再默认读取其他模型共享的 `data/polyp/target`；`POLYP_ROOT` 仍支持显式覆盖。作者默认 paper 协议的 `data/polyp/TrainDataset` 和 `data/polyp/TestDataset` 路径不变。请在服务器上准备 CASCADE 专用划分，不要直接移动其他模型仍在使用的数据目录。

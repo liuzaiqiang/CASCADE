@@ -5,3 +5,5 @@ Synapse 共享9类标签：0背景，1 aorta，2 gallbladder，3 left kidney，4
 
 ## 论文联合息肉协议（paper）
 读取原作者共享TrainDataset和五个TestDataset子目录；internal仍读取target/<dataset>/train、val、test。预检1448训练池、800测试图像（100/64/380/60/196）及图像mask stem配对、跨划分精确SHA256交叉；支持jpeg/jpg/png/tif/tiff大小写后缀，拒绝重名、缺失和错配。仅按原作者数据包实际文件布局，不生成训练划分、不复制共享资源。完整训练池固定末轮，独立val须预先划自原训练池，不以测试Dice选权重。未访问服务器真实文件，不声称真实样本数、视频级泄漏、预训练或模型指标已验证。
+
+补充：兼容PraNet官方及同作者后续G-CASCADE说明的1450训练池/798测试（ClinicDB 62，其余不变），或CASCADE 2023正文的1448/800（ClinicDB 64）。检查训练总数与ClinicDB测试数量联动；不做随机划分，不调整任何样本，真实文件数量保存在paper_counts。

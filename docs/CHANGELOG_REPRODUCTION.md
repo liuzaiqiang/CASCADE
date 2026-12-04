@@ -27,3 +27,7 @@
 
 ## 实际文件加载审计
 新增lib/file_load_audit.py，在既有权重应用、checkpoint配置、数据清单及实际样本读取后输出成功事件，失败记录路径及异常且继续抛出。每次运行独立file_loads.jsonl和跨worker首次成功去重，不改变加载参数、网络结构、训练、评价、Top-N或队列逻辑。
+
+
+## 2026-12-04 Dice-only与论文全部七数据集
+移除三个任务的Loss权重排名开关、参数和代码，保留Loss训练及epoch日志、Synapse Dice Top-N及两位小数文件名、SAVE_LAST。新增lib/polyp_protocol.py和paper训练/测试选项，保留internal模式；原作者联合训练布局、五个测试集同一权重、数量/配对/精确图像哈希预检、逐样本及汇总CSV、队列自动恢复协议；不按测试指标筛选模型，不修改网络结构。完整真实GPU验收尚未进行。

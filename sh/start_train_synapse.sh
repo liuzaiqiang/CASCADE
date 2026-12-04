@@ -6,7 +6,7 @@ set -euo pipefail
 # 物理 GPU 编号；单个任务仅使用一张卡，队列会继承该值。
 export CUDA_DEVICE="${CUDA_DEVICE:-0}"
 # 可选 TransCASCADE 或 PVT-CASCADE；测试必须与训练一致，不能混用模型权重。
-export MODEL_VARIANT="${MODEL_VARIANT:-TransCASCADE}"
+export MODEL_VARIANT="${MODEL_VARIANT:-PVT-CASCADE}"
 # 随机种子；队列通过外部变量逐次传入，显式设置优先于这里的默认值。
 export SEED="${SEED:-2222}"
 # 网络输入的边长，需与训练配置一致；多器官任务通常使用224，息肉使用352。
@@ -22,9 +22,9 @@ export NUM_WORKERS="${NUM_WORKERS:-8}"
 # 1开启在线Top-N，0关闭；权重排名只依据Dice。
 export SYNAPSE_TOPK_ENABLED="${SYNAPSE_TOPK_ENABLED:-1}"
 # 当前榜单最多保留的候选权重数；淘汰权重删除，历史指标保留。
-export SYNAPSE_TOPK_SIZE="${SYNAPSE_TOPK_SIZE:-${TOP_N:-6}}"
+export SYNAPSE_TOPK_SIZE="${SYNAPSE_TOPK_SIZE:-${TOP_N:-5}}"
 # 入榜门槛，单位为百分数，例如85.0表示Dice≥0.85。Synapse若榜单为空则自动测试没有候选。
-export SYNAPSE_TOPK_DICE_THRESHOLD="${SYNAPSE_TOPK_DICE_THRESHOLD:-0.0}"
+export SYNAPSE_TOPK_DICE_THRESHOLD="${SYNAPSE_TOPK_DICE_THRESHOLD:-80.0}"
 # 1额外保存训练末轮last.pth，0关闭；不改变榜单。
 export SAVE_LAST="${SAVE_LAST:-1}"
 # 1仅运行有限步冒烟测试，不可用于正式实验。

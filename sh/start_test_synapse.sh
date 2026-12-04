@@ -6,7 +6,7 @@ set -euo pipefail
 # 物理 GPU 编号；单个任务仅使用一张卡，队列会继承该值。
 export CUDA_DEVICE="${CUDA_DEVICE:-0}"
 # 可选 TransCASCADE 或 PVT-CASCADE；测试必须与训练一致，不能混用模型权重。
-export MODEL_VARIANT="${MODEL_VARIANT:-TransCASCADE}"
+export MODEL_VARIANT="${MODEL_VARIANT:-PVT-CASCADE}"
 # 随机种子；队列通过外部变量逐次传入，显式设置优先于这里的默认值。
 export SEED="${SEED:-2222}"
 # 网络输入的边长，需与训练配置一致；多器官任务通常使用224，息肉使用352。
@@ -20,7 +20,7 @@ export BASE_LR="${BASE_LR:-0.0001}"
 # 完整分割模型.pth的绝对路径，必填；同级须保留config.json。
 export CHECKPOINT="${CHECKPOINT:-}"
 # 1保存分割叠加PNG，增加磁盘与I/O开销。
-export SAVE_PNG="${SAVE_PNG:-0}"
+export SAVE_PNG="${SAVE_PNG:-1}"
 # 1仅测试有限病例，不能作为正式结果。
 export SMOKE_TEST="${SMOKE_TEST:-0}"
 # 仅冒烟模式生效。

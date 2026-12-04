@@ -36,3 +36,6 @@ Linux容器通过GitHub读取新脚本并手工复制：run_seed_queue.sh的Git 
 
 ## 2026-12-04 后续：Dice-only及论文Polyp协议
 在CPU容器中手工复制远程辅助模块，git hash-object与远程blob一致：utils/synapse_candidate_selection.py=1f18e5bd232124a80140df66bd63602cdc818bd9；lib/polyp_protocol.py=f4bde08ad9ffd13185f1c56d356ba7b7c0f03964；tests/test_polyp_protocol.py=f5e57cf3baba66b009abeb5254ba8850228db7a9（远程测试文件blob=f5e57cf3baba66b009abeb5254ba8850228db7a9）。两模块py_compile通过。300轮Dice Top-1/5/10逐轮对照理论榜单通过；两位小数命名、门槛、NaN拒绝通过。实际运行python -m unittest discover -s tests -p test_polyp_protocol.py -v，2项测试通过（含1448/64与1450/62两个子测试、错配数量、缺失mask、精确图像重叠、名称别名）。用占位字节文件，不是实际图像，不能证明真实解码或GPU训练。整仓git clone受DNS限制；未执行完整训练入口、Shell集成、模型前反向、真实数据/预训练权重、实际指标、显存或五数据集真实测试。不得据此宣布正式验收。
+
+## 同卡队列并发策略更新
+此前同卡锁拒绝73的历史测试已不再代表当前行为。新版回归测试要求同GPU相同seed的两个队列重叠运行、独立日志及权重，取消其中一个队列不影响另一个队列；队列内部仍串行。真实GPU并发需在服务器验收。

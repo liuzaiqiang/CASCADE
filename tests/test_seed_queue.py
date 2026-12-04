@@ -3,8 +3,6 @@
 import json
 # 导入 os，使后续代码可以访问对应库的接口。
 import os
-# 导入 fcntl，使后续代码可以访问对应库的接口。
-import fcntl
 # 从 pathlib 引入 Path，供本文件的test_seed_queue.py逻辑调用。
 from pathlib import Path
 # 导入 shutil，使后续代码可以访问对应库的接口。
@@ -73,8 +71,8 @@ sys.exit(7 if seed == os.environ.get('MOCK_FAIL_SEED') or
          phase+':'+seed == os.environ.get('MOCK_FAIL_PHASE') else 0)
 '''
 
-# 应用装饰器 unittest.skipUnless(os.name == 'posix' and shutil.which('setsid') and shutil.which('nohup') and shutil.which('flock'),，改变或声明该函数的调用方式。
-@unittest.skipUnless(os.name == 'posix' and shutil.which('setsid') and shutil.which('nohup') and shutil.which('flock'),
+# 应用装饰器 unittest.skipUnless(os.name == 'posix' and shutil.which('setsid') and shutil.which('nohup'),，改变或声明该函数的调用方式。
+@unittest.skipUnless(os.name == 'posix' and shutil.which('setsid') and shutil.which('nohup'),
                      'Linux setsid/nohup required')
 # 定义 SeedQueueTests 类，继承 unittest.TestCase；将相关状态与操作封装为可复用对象。
 class SeedQueueTests(unittest.TestCase):
@@ -90,7 +88,7 @@ class SeedQueueTests(unittest.TestCase):
         scripts = self.root / 'sh'
         # 调用 scripts.mkdir，执行当前 setUp 所需的操作；参数决定处理对象和行为。
         scripts.mkdir()
-        for name in ('launch.sh', 'run_seed_queue.sh', 'start_train_synapse.sh',
+        for name in ('launch.sh', 'conda_paths.sh', 'run_seed_queue.sh', 'start_train_synapse.sh',
                      'start_train_acdc.sh', 'start_train_polyp.sh', 'start_test_synapse.sh',
                      'start_test_acdc.sh', 'start_test_polyp.sh'):
             # 调用 shutil.copy2，执行当前 setUp 所需的操作；参数决定处理对象和行为。
@@ -109,7 +107,14 @@ class SeedQueueTests(unittest.TestCase):
         # 设置self.trace（self.trace）：计算或取得 self.root / 'trace.jsonl'，供当前 setUp 中的后续语句使用。
         self.trace = self.root / 'trace.jsonl'
         # 设置self.env（self.env）：计算或取得 dict(os.environ, CONDA_BASE='', CONDA_ENV_PREFIX='',，供当前 setUp 中的后续语句使用。
-        self.env = dict(os.environ, CONDA_BASE='', CONDA_ENV_PREFIX='',
+        # 临时模拟Conda激活，避免依赖实际服务器路径或真实GPU环境。
+        conda_base = self.root / 'mock_conda'
+        conda_env = conda_base / 'envs/cascade'
+        conda_env.mkdir(parents=True)
+        conda_profile = conda_base / 'etc/profile.d/conda.sh'
+        conda_profile.parent.mkdir(parents=True)
+        conda_profile.write_text('conda() { [[ "$1" == activate ]] && export CONDA_PREFIX="$2"; }\n')
+        self.env = dict(os.environ, CONDA_BASE=str(conda_base), CONDA_ENV_PREFIX=str(conda_env),
                         # 设置PYTHON_BIN（PYTHON_BIN）：计算或取得 str(mock), MOCK_TRACE=str(self.trace),，供当前 setUp 中的后续语句使用。
                         PYTHON_BIN=str(mock), MOCK_TRACE=str(self.trace),
                         # 设置CUDA_DEVICE（CUDA_DEVICE）：计算或取得 str(100000 + os.getpid()), QUEUE_MODE='train', SYNAPSE_TOPK_ENABLED='1', SYNAPSE_TOPK_SIZE='4',，供当前 setUp 中的后续语句使用。
@@ -175,25 +180,6 @@ class SeedQueueTests(unittest.TestCase):
         self.until(lambda: path.exists() and path.read_text().strip())
         # 调用 self.assertEqual，执行当前 wait_result 所需的操作；参数决定处理对象和行为。
         self.assertEqual(int(path.read_text()), expected)
-        # exit_code先于进程最后关闭锁FD写出；等待同卡锁真正释放，再开展下一个测试。
-        # 设置lock（lock）：根据路径组成规则定位文件或目录；避免将公共输入与本次实验输出混淆。
-        lock = Path('/tmp/cascade-seed-queue-{}'.format(os.getuid())) / ('gpu_' + self.env['CUDA_DEVICE'] + '.lock')
-        # 定义 lock_free 函数；形参决定调用者传入的数据、配置及可选行为，函数体负责完成该步骤。
-        def lock_free():
-            # 进入上下文 lock.open('a') as stream；退出时由上下文管理器负责释放资源或恢复状态。
-            with lock.open('a') as stream:
-                # 进入可能失败的操作区域，由后续异常处理或清理分支处理失败。
-                try:
-                    # 调用 fcntl.flock，执行当前 lock_free 所需的操作；参数决定处理对象和行为。
-                    fcntl.flock(stream, fcntl.LOCK_EX | fcntl.LOCK_NB)
-                    # 结束当前函数并将 True 返回调用者，作为后续计算或判断的输入。
-                    return True
-                # 捕获此处声明的异常类型并执行对应处理；未匹配的异常继续向上传播。
-                except BlockingIOError:
-                    # 结束当前函数并将 False 返回调用者，作为后续计算或判断的输入。
-                    return False
-        # 调用 self.until，执行当前 lock_free 所需的操作；参数决定处理对象和行为。
-        self.until(lock_free)
         # 结束当前函数并将 self.events() 返回调用者，作为后续计算或判断的输入。
         return self.events()
 
@@ -230,21 +216,21 @@ class SeedQueueTests(unittest.TestCase):
         # 调用 self.assertEqual，执行当前 test_continue_on_failure 所需的操作；参数决定处理对象和行为。
         self.assertEqual(len(self.wait_result(out, 1)), 6)
 
-    # 定义 test_other_datasets_without_topn 函数；形参决定调用者传入的数据、配置及可选行为，函数体负责完成该步骤。
-    def test_other_datasets_without_topn(self):
+    # 定义 test_other_datasets_with_topn 函数；形参决定调用者传入的数据、配置及可选行为，函数体负责完成该步骤。
+    def test_other_datasets_with_topn(self):
         # 遍历 ('acdc', 'polyp')，每次将当前元素绑定给 family，然后执行循环体。
         for family in ('acdc', 'polyp'):
             # 删除已明确选中的文件路径，释放磁盘空间；不进行整个目录的递归删除。
             self.trace.unlink(missing_ok=True)
-            # 设置events（events）：计算或取得 self.wait_result(self.launch(family, [0, 4294967295]), 0)，供当前 test_other_datasets_without_topn 中的后续语句使用。
+            # 设置events（events）：计算或取得 self.wait_result(self.launch(family, [0, 4294967295]), 0)，供当前 test_other_datasets_with_topn 中的后续语句使用。
             events = self.wait_result(self.launch(family, [0, 4294967295]), 0)
-            # 调用 self.assertEqual，执行当前 test_other_datasets_without_topn 所需的操作；参数决定处理对象和行为。
+            # 调用 self.assertEqual，执行当前 test_other_datasets_with_topn 所需的操作；参数决定处理对象和行为。
             self.assertEqual(len(events), 4)
-            # 调用 self.assertFalse，执行当前 test_other_datasets_without_topn 所需的操作；参数决定处理对象和行为。
-            self.assertFalse(any('topk' in arg for event in events for arg in event['args']))
+            # 调用 self.assertFalse，执行当前 test_other_datasets_with_topn 所需的操作；参数决定处理对象和行为。
+            self.assertTrue(all('--'+family+'_topk_enabled' in event['args'] for event in events))
             # 检查条件 family == 'polyp'；仅条件成立时进入下方分支，否则继续检查后续分支。
             if family == 'polyp':
-                # 调用 self.assertTrue，执行当前 test_other_datasets_without_topn 所需的操作；参数决定处理对象和行为。
+                # 调用 self.assertTrue，执行当前 test_other_datasets_with_topn 所需的操作；参数决定处理对象和行为。
                 self.assertTrue(all('ColonDB' in x['args'] for x in events))
 
     # 定义 test_preflight_failure 函数；形参决定调用者传入的数据、配置及可选行为，函数体负责完成该步骤。
@@ -365,9 +351,11 @@ class SeedQueueTests(unittest.TestCase):
                              [(str(seed), phase, event) for seed in (2222,3407)
                               for phase in ('train','test') for event in ('START','END')])
             # 检查条件 family != 'synapse'；仅条件成立时进入下方分支，否则继续检查后续分支。
-            if family != 'synapse':
-                # 调用 self.assertFalse，执行当前 test_train_test_serial 所需的操作；参数决定处理对象和行为。
-                self.assertFalse(any('topk' in arg for x in events for arg in x['args']))
+            # 三个任务均支持训练Top-N；测试入口不应接收训练专用筛选参数。
+            self.assertTrue(all('--'+family+'_topk_enabled' in x['args']
+                                for x in events if x['phase'] == 'train'))
+            self.assertFalse(any('topk' in arg for x in events if x['phase'] == 'test'
+                                 for arg in x['args']))
 
     # 定义 test_test_failure_stops_queue 函数；形参决定调用者传入的数据、配置及可选行为，函数体负责完成该步骤。
     def test_test_failure_stops_queue(self):
@@ -388,18 +376,51 @@ class SeedQueueTests(unittest.TestCase):
         # 调用 self.assertEqual，执行当前 test_train_failure_skips_test 所需的操作；参数决定处理对象和行为。
         self.assertEqual([x['phase'] for x in events], ['train','train'])
 
-    # 定义 test_gpu_queue_lock 函数；形参决定调用者传入的数据、配置及可选行为，函数体负责完成该步骤。
-    def test_gpu_queue_lock(self):
-        # 设置first（first）：计算或取得 self.launch('synapse', [1], MOCK_SLEEP='2')，供当前 test_gpu_queue_lock 中的后续语句使用。
-        first = self.launch('synapse', [1], MOCK_SLEEP='2')
-        # 设置second（second）：计算或取得 subprocess.run(['bash', str(self.root/'sh/run_seed_queue.sh'), 'acdc', '2'],，供当前 test_gpu_queue_lock 中的后续语句使用。
-        second = subprocess.run(['bash', str(self.root/'sh/run_seed_queue.sh'), 'acdc', '2'],
-                                # 设置env（env）：计算或取得 self.env, capture_output=True, text=True, timeout=10)，供当前 test_gpu_queue_lock 中的后续语句使用。
-                                env=self.env, capture_output=True, text=True, timeout=10)
-        # 调用 self.assertEqual，执行当前 test_gpu_queue_lock 所需的操作；参数决定处理对象和行为。
-        self.assertEqual(second.returncode, 73)
-        # 调用 self.wait_result，执行当前 test_gpu_queue_lock 所需的操作；参数决定处理对象和行为。
+    # 同一GPU、同一数据集、相同seed的两个独立队列必须真正重叠执行。
+    def test_same_gpu_same_seed_queues_overlap(self):
+        first = self.launch('synapse', [2222, 2222], MOCK_SLEEP='3')
+        self.until(lambda: any(e['queue'] == first['QUEUE_ID'] and e['event'] == 'START'
+                               for e in self.events()))
+        second = self.launch('synapse', [2222, 2222], MOCK_SLEEP='3')
+        self.assertNotEqual(first['QUEUE_ID'], second['QUEUE_ID'])
+        self.assertNotEqual(first['QUEUE_LOG'], second['QUEUE_LOG'])
+        self.assertNotEqual(first['QUEUE_PID'], second['QUEUE_PID'])
+        # 在首个任务结束前，第二个队列已启动，不是等待同卡锁释放后才运行。
+        self.until(lambda: any(e['queue'] == second['QUEUE_ID'] and e['event'] == 'START'
+                               for e in self.events()))
+        events = self.events()
+        first_end = next((i for i,e in enumerate(events)
+                          if e['queue'] == first['QUEUE_ID'] and e['event'] == 'END'), len(events))
+        second_start = next(i for i,e in enumerate(events)
+                            if e['queue'] == second['QUEUE_ID'] and e['event'] == 'START')
+        self.assertLess(second_start, first_end)
         self.wait_result(first, 0)
+        self.wait_result(second, 0)
+        events = self.events()
+        for queue in (first, second):
+            rows = [e for e in events if e['queue'] == queue['QUEUE_ID']]
+            # 各队列内部仍严格串行，且使用同一物理GPU。
+            self.assertEqual([(e['seed'],e['event']) for e in rows],
+                             [('2222','START'),('2222','END')]*2)
+            self.assertTrue(all(e['gpu'] == self.env['CUDA_DEVICE'] for e in rows))
+        self.assertEqual(len(list((self.root/'mock_runs').glob('*/config.json'))), 4)
+
+    # 取消一个队列时只通知其所属进程组，同GPU另一队列应继续正常执行。
+    def test_cancel_one_same_gpu_queue(self):
+        first = self.launch('synapse', [1, 2], MOCK_SLEEP='15')
+        second = self.launch('acdc', [3, 4], MOCK_SLEEP='1')
+        self.until(lambda: {e['queue'] for e in self.events() if e['event'] == 'START'}
+                   == {first['QUEUE_ID'],second['QUEUE_ID']})
+        os.kill(int(first['QUEUE_PID']), signal.SIGTERM)
+        self.wait_result(first, 143)
+        self.wait_result(second, 0)
+        self.until(lambda: any(e['queue'] == first['QUEUE_ID'] and e['event'] == 'TERM'
+                               for e in self.events()))
+        rows = self.events()
+        self.assertEqual([(e['seed'],e['event']) for e in rows if e['queue'] == first['QUEUE_ID']],
+                         [('1','START'),('1','TERM')])
+        self.assertEqual([(e['seed'],e['event']) for e in rows if e['queue'] == second['QUEUE_ID']],
+                         [('3','START'),('3','END'),('4','START'),('4','END')])
 
     # 定义 test_explicit_test_queue 函数；形参决定调用者传入的数据、配置及可选行为，函数体负责完成该步骤。
     def test_explicit_test_queue(self):

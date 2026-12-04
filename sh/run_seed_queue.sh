@@ -9,7 +9,7 @@ set -euo pipefail
 # ==================== 常用队列配置（优先修改这里） ====================
 # train仅训练；train-test每个种子训练后自动测试；test只测试显式权重。
 export QUEUE_MODE="${QUEUE_MODE:-train}"
-# 物理GPU编号；同一用户同一GPU的CASCADE队列互斥。
+# 物理GPU编号；允许同一用户在同一张GPU上同时启动多个独立队列，显存由用户自行安排。
 export CUDA_DEVICE="${CUDA_DEVICE:-0}"
 # 0遇到失败即停止，1继续其余种子，最终仍记录非零退出码。
 export CONTINUE_ON_ERROR="${CONTINUE_ON_ERROR:-0}"
@@ -88,17 +88,10 @@ done
 # Linux util-linux 的setsid不需要GPU；关闭Bash job control以保证后台setsid直接exec。
 command -v setsid >/dev/null
 command -v nohup >/dev/null
-command -v flock >/dev/null
 LOG_ROOT="$PROJECT_DIR/logs"
 mkdir -p "$LOG_ROOT"
 if (( ! WORKER )); then
-    # 在后台提交前非阻塞获取锁；锁FD由worker及子进程继承，最后一个持有者退出自动释放。
-    LOCK_ROOT="/tmp/cascade-seed-queue-${UID}"
-    (umask 077; mkdir -p "$LOCK_ROOT")
-    [[ -O "$LOCK_ROOT" && ! -L "$LOCK_ROOT" ]] || { echo "Unsafe queue lock directory" >&2; exit 2; }
-    exec 9>>"$LOCK_ROOT/gpu_${CUDA_DEVICE}.lock"
-    flock -n 9 || { echo "GPU $CUDA_DEVICE already has an active CASCADE seed queue" >&2; exit 73; }
-    # 只在外层创建独立队列标识；内部worker继承，禁止重复创建或覆盖已有日志。
+    # 各队列通过纳秒时间戳与启动进程PID生成独立标识，不需要GPU互斥锁；内部worker继承该标识。
     QUEUE_ID="seed_queue_${FAMILY}_$(date +%Y%m%d_%H%M%S%N)_$$"
     QUEUE_LOG="$LOG_ROOT/$QUEUE_ID.log"
     QUEUE_STATUS="$LOG_ROOT/$QUEUE_ID.status.tsv"
@@ -116,7 +109,6 @@ if (( ! WORKER )); then
 fi
 # 内部入口只接受外层创建的路径；不是日常启动参数。
 : "${QUEUE_ID:?internal worker}" "${QUEUE_LOG:?internal worker}" "${QUEUE_STATUS:?internal worker}" "${QUEUE_EXIT:?internal worker}"
-flock -n 9 || { echo "Queue lock missing" >&2; exit 73; }
 export CASCADE_QUEUE_ID="$QUEUE_ID"
 ACTIVE_PID=""
 ACTIVE_SEED=""

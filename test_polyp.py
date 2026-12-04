@@ -56,7 +56,7 @@ if __name__ == '__main__':
         ##### put data_path here #####
         if opt.polyp_protocol == 'paper':
             data_path = str(Path(opt.paper_root) / 'TestDataset' / _data_name)
-            if len(pair_index(data_path)) != PAPER_TEST_COUNTS[_data_name]:
+            if len(pair_index(data_path)) != config["paper_counts"][_data_name]:
                 raise ValueError('Unexpected paper test count: ' + _data_name)
         else:
             data_path = os.path.join(opt.data_root, _data_name, 'test')
@@ -66,7 +66,8 @@ if __name__ == '__main__':
 
         os.makedirs(save_path, exist_ok=False)
         from lib.experiment_paths import record
-        record(save_path, opt, phase='test', family='polyp', checkpoint=opt.pth_path)
+        record(save_path, argparse.Namespace(**dict(vars(opt), evaluated_dataset=_data_name, test_path=data_path)),
+               phase='test', family='polyp', checkpoint=opt.pth_path)
         # 同一份权重仅加载一次，五个测试集不得分别选择checkpoint。
         
         print('Evaluating ' + data_path)

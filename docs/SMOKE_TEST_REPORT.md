@@ -32,3 +32,7 @@ Linux容器通过GitHub读取新脚本并手工复制：run_seed_queue.sh的Git 
 
 ## 文件加载审计辅助模块验收
 提交ad2a32e，Linux容器复制lib/file_load_audit.py并核对Git blob SHA=c471575061a5ea1e7c13214befbf07b514494fe0，py_compile通过。实际运行合成探针：早期事件补存、同一split重复成功去重、8个独立子进程各100次同类事件最终仅1条成功、重复失败各自记录并重抛、模拟权重应用失败不产生成功事件，全部通过。新增tests/test_file_load_audit.py用于回归；此次执行的是等效合成探针，不是完整新增测试文件或真实模型/真实数据/GPU验收。未验证网络共享文件系统下的多进程行为。
+
+
+## 2026-12-04 后续：Dice-only及论文Polyp协议
+在CPU容器中手工复制远程辅助模块，git hash-object与远程blob一致：utils/synapse_candidate_selection.py=1f18e5bd232124a80140df66bd63602cdc818bd9；lib/polyp_protocol.py=f4bde08ad9ffd13185f1c56d356ba7b7c0f03964；tests/test_polyp_protocol.py=f5e57cf3baba66b009abeb5254ba8850228db7a9（远程测试文件blob=f5e57cf3baba66b009abeb5254ba8850228db7a9）。两模块py_compile通过。300轮Dice Top-1/5/10逐轮对照理论榜单通过；两位小数命名、门槛、NaN拒绝通过。实际运行python -m unittest discover -s tests -p test_polyp_protocol.py -v，2项测试通过（含1448/64与1450/62两个子测试、错配数量、缺失mask、精确图像重叠、名称别名）。用占位字节文件，不是实际图像，不能证明真实解码或GPU训练。整仓git clone受DNS限制；未执行完整训练入口、Shell集成、模型前反向、真实数据/预训练权重、实际指标、显存或五数据集真实测试。不得据此宣布正式验收。

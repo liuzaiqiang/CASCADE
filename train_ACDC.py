@@ -27,6 +27,8 @@ parser = argparse.ArgumentParser()
 parser.add_argument("--batch_size", type=int, default=12, help="batch size")
 parser.add_argument("--lr", type=float, default=0.0001, help="learning rate")
 parser.add_argument("--max_epochs", type=int, default=150)
+parser.add_argument("--selection_metric", choices=["dice", "loss"], default="dice")
+parser.add_argument("--save_last", type=int, choices=[0, 1], default=1)
 parser.add_argument("--img_size", type=int, default=224)
 parser.add_argument("--save_path", default=str(MODEL_OUTPUT_ROOT))
 parser.add_argument("--n_gpu", type=int, default=1)
@@ -125,6 +127,7 @@ Loss = []
 Test_Accuracy = []
 
 Best_dcs = -1.0
+best_loss = float('inf')
 
 logging.basicConfig(filename=snapshot_path + "/log.txt", level=logging.INFO,
                         format='[%(asctime)s.%(msecs)03d] %(message)s', datefmt='%H:%M:%S')
@@ -163,6 +166,7 @@ def val():
 for epoch in iterator:
     net.train()
     train_loss = 0
+    epoch_samples = 0
     for i_batch, sampled_batch in enumerate(Train_loader):
         image_batch, label_batch = sampled_batch["image"], sampled_batch["label"]
         image_batch, label_batch = image_batch.type(torch.FloatTensor), label_batch.type(torch.FloatTensor)
@@ -202,26 +206,33 @@ for epoch in iterator:
         iter_num = iter_num + 1
         if iter_num%20 == 0:
             logging.info('iteration %d : loss : %f lr_: %f' % (iter_num, loss.item(), lr_))
-        train_loss += loss.item()
-    Loss.append(train_loss/len(train_dataset))
+        train_loss += loss.item() * image_batch.shape[0]
+        epoch_samples += image_batch.shape[0]
+    if not epoch_samples:
+        raise RuntimeError('No training samples processed')
+    epoch_loss = train_loss / epoch_samples
+    Loss.append(epoch_loss)
+    logging.info('EPOCH_TRAIN epoch=%d mean_loss=%.8f samples=%d', epoch+1, epoch_loss, epoch_samples)
     logging.info('iteration %d : loss : %f lr_: %f' % (iter_num, loss.item(), lr_))
 
     
     avg_dcs = val()
         
-    if avg_dcs > Best_dcs:
+    if (epoch_loss < best_loss if args.selection_metric == 'loss' else avg_dcs > Best_dcs):
         save_model_path = os.path.join(snapshot_path, 'best.pth')
         torch.save(net.state_dict(), save_model_path)
         logging.info("save model to {}".format(save_model_path))
 
-        Best_dcs = avg_dcs
+        Best_dcs = max(Best_dcs, avg_dcs)
+        best_loss = min(best_loss, epoch_loss)
 	
         # 不在训练中查看测试集指标。
 
 
     if epoch >= args.max_epochs - 1:
-        save_model_path = os.path.join(snapshot_path,  'epoch={}_lr={}_avg_dcs={}.pth'.format(epoch, lr_, avg_dcs))
-        torch.save(net.state_dict(), save_model_path)
-        logging.info("save model to {}".format(save_model_path))
+        if args.save_last:
+            save_model_path = os.path.join(snapshot_path, 'last.pth')
+            torch.save(net.state_dict(), save_model_path)
+            logging.info("save model to {}".format(save_model_path))
         iterator.close()
         break

@@ -21,8 +21,7 @@ export CONDA_ENV_PREFIX="${CONDA_ENV_PREFIX-${CONDA_BASE:+$CONDA_BASE/envs/casca
 export SYNAPSE_TOPK_ENABLED="${SYNAPSE_TOPK_ENABLED:-1}"
 export SYNAPSE_TOPK_SIZE="${SYNAPSE_TOPK_SIZE:-${TOP_N:-6}}"
 export SYNAPSE_TOPK_DICE_THRESHOLD="${SYNAPSE_TOPK_DICE_THRESHOLD:-0.0}"
-# 权重筛选方式：dice=评价集Dice最大；loss=训练epoch样本加权平均Loss最小。Synapse loss模式不使用测试Dice作为门槛。
-export SELECTION_METRIC="${SELECTION_METRIC:-dice}"
+# 最优权重仅按Dice筛选；训练Loss仍记录到日志。
 # 1仅在最后一轮保存last.pth，0禁用额外最终权重；不改变best或Top-N的排名规则。
 export SAVE_LAST="${SAVE_LAST:-1}"
 exec bash "$(dirname "${BASH_SOURCE[0]}")/launch.sh" train synapse "$@"

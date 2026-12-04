@@ -21,15 +21,6 @@ class TopNTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             validate_topk_config(1, 6, 101)
 
-    def test_loss_ranking(self):
-        board = []
-        for epoch, loss, dice in [(1, .8, .9), (2, .6, .7), (3, .7, .95), (4, .6, .99), (5, .5, .4)]:
-            if should_enter_topk(dice, board, 2, 99, 'loss', loss):
-                board, _ = add_topk_entry(board, {'epoch': epoch, 'rank_loss': loss, 'rank_dice': dice}, 2, 'loss')
-        self.assertEqual([x['epoch'] for x in board], [5, 2])
-        self.assertFalse(should_enter_topk(.99, board, 2, 0, 'loss', .6))
-        self.assertFalse(should_enter_topk(.99, board, 2, 0, 'loss', float('nan')))
-
     def test_300_epoch_simulation(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)

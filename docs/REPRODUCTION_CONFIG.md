@@ -9,3 +9,7 @@
 Synapse采用作者18/12病例协议，test_vol用于逐轮选best。实验路径：model_pth/family/dataset_*/model_*/encoder_*/img_*/batch_*/epochs_*/optimizer_*/lr_*/[skip_*/vitpatch_*/]seed_*/timestamp。测试显式选择checkpoint。环境核心版本沿用原README：Python 3.8 / torch 1.11.0+cu113 / torchvision 0.12.0+cu113；其余兼容性固定值见requirements-cascade-cu113.txt，未实装验收。
 
 Synapse Top-N: enabled=1, size=6, threshold_percent=0.0；仅基础Dice排名，入榜后二次完整12例评价。关闭时只保留best。参考EMCAD但不改CASCADE四头聚合及空表面NaN协议。
+
+
+## 最新：WACV 2023论文协议
+Table 1: PVT-CASCADE Synapse Dice81.06/HD95 20.23/mIoU70.88/ASD3.61；TransCASCADE 82.68/17.34/73.48/2.83。Table 2 ACDC Dice91.46/91.63。Table 3 PVT-CASCADE Dice/mIoU百分数：Kvasir92.58/87.76，ClinicDB94.34/89.98，ColonDB82.54/74.53，CVC-300 90.47/83.79，ETIS80.07/72.58；均五次平均。Synapse 224/24/150，ACDC 224/12/150，Polyp352/16/100，AdamW LR/WD 1e-4。仅Dice筛选，训练Loss仅训练与日志；论文息肉联合训练默认固定最终轮以防测试集选权重，独立验证可选。此前有关空掩膜NaN的说明为历史版本，当前作者口径见专项报告。

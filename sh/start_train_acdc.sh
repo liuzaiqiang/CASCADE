@@ -14,4 +14,8 @@ set -euo pipefail
 # 两者都设为空则沿用已激活环境；仅一个为空则拒绝启动，防止误用base或其他模型的依赖。
 export CONDA_BASE="${CONDA_BASE-/home/mlf/anaconda3}"
 export CONDA_ENV_PREFIX="${CONDA_ENV_PREFIX-${CONDA_BASE:+$CONDA_BASE/envs/cascade}}"
+# 权重筛选方式：dice=评价集Dice最大；loss=训练epoch样本加权平均Loss最小。Synapse loss模式不使用测试Dice作为门槛。
+export SELECTION_METRIC="${SELECTION_METRIC:-dice}"
+# 1仅在最后一轮保存last.pth，0禁用额外最终权重；不改变best或Top-N的排名规则。
+export SAVE_LAST="${SAVE_LAST:-1}"
 exec bash "$(dirname "${BASH_SOURCE[0]}")/launch.sh" train acdc "$@"

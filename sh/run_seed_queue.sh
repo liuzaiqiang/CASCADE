@@ -14,7 +14,7 @@ export CUDA_DEVICE="${CUDA_DEVICE:-0}"
 # 0遇到失败即停止，1继续其余种子，最终仍记录非零退出码。
 export CONTINUE_ON_ERROR="${CONTINUE_ON_ERROR:-0}"
 # 以下参数留空/不设置时由对应单次训练入口提供任务专属默认值。
-# export MODEL_VARIANT="PVT-CASCADE"
+# export MODEL_VARIANT="TransCASCADE"
 # export IMG_SIZE=224
 # export BATCH_SIZE=12
 # export MAX_EPOCHS=150

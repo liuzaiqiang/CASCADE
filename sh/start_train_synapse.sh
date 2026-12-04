@@ -6,7 +6,7 @@ set -euo pipefail
 # 物理 GPU 编号；单个任务仅使用一张卡，队列会继承该值。
 export CUDA_DEVICE="${CUDA_DEVICE:-0}"
 # 可选 TransCASCADE 或 PVT-CASCADE；测试必须与训练一致，不能混用模型权重。
-export MODEL_VARIANT="${MODEL_VARIANT:-PVT-CASCADE}"
+export MODEL_VARIANT="${MODEL_VARIANT:-TransCASCADE}"
 # 随机种子；队列通过外部变量逐次传入，显式设置优先于这里的默认值。
 export SEED="${SEED:-2222}"
 # 网络输入的边长，需与训练配置一致；多器官任务通常使用224，息肉使用352。

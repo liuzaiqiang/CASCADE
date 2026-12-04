@@ -95,7 +95,7 @@ case "$FAMILY" in
 # 模型变体区分PVT编码器与CNN-ViT混合编码器；对应权重结构不同，不可混用。默认值参照原作者入口及本次PVT对比目标。
   VARIANT=PVT-CASCADE
 # DATASET_NAME指定共享target目录下的具体息肉数据集；ColonDB、Kvasir与ClinicDB不能在未核实划分时混用或将内部训练当作外部泛化。
-  POLYP_PROTOCOL="${POLYP_PROTOCOL:-internal}"
+  POLYP_PROTOCOL="${POLYP_PROTOCOL:-paper}"
   [[ "$POLYP_PROTOCOL" == internal || "$POLYP_PROTOCOL" == paper ]] || { echo "Invalid POLYP_PROTOCOL" >&2; exit 2; }
   if [[ "$POLYP_PROTOCOL" == paper ]]; then
     if [[ "$MODE" == train ]]; then DATASET_NAME=Kvasir_ClinicDB; else DATASET_NAME="${DATASET_NAME:-all}"; fi
@@ -116,7 +116,7 @@ case "$FAMILY" in
     if [[ "$POLYP_PROTOCOL" == paper ]]; then
       ARGS=(--polyp_protocol paper --paper_root "${PAPER_POLYP_ROOT:-$DATA_ROOT/polyp}")
       if [[ -n "${PAPER_TRAIN_PATH:-}" ]]; then ARGS+=(--train_path "$PAPER_TRAIN_PATH"); fi
-      if [[ -n "${PAPER_VAL_PATH:-}" ]]; then ARGS+=(--val_path "$PAPER_VAL_PATH"); fi
+      if [[ -n "${PAPER_VAL_PATH:-}" ]]; then echo "Paper protocol does not use independent validation" >&2; exit 2; fi
     else
       ARGS=(--train_path "$POLYP_ROOT/$DATASET_NAME/train" --val_path "$POLYP_ROOT/$DATASET_NAME/val")
     fi

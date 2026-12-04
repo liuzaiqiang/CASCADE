@@ -43,19 +43,22 @@ def image_hashes(pairs):
     return {hashlib.sha256(image.read_bytes()).hexdigest() for image, _ in pairs}
 
 def inspect_paper_protocol(train_root, test_root, validation_root=None):
-    """固定原始训练池1448张；独立val若提供，则train+val共1448张。
+    """接受论文1448/64及PraNet、同作者G-CASCADE补充材料1450/62两种已公开口径。
     文件数和精确哈希只能验证基本划分，不能证明视频级去重或原始官方文件身份。
     """
     train = pair_index(train_root)
     valid = pair_index(validation_root) if validation_root else []
-    if len(train) + len(valid) != 1448:
-        raise ValueError("Paper train pool must contain 1448 pairs (train+optional val)")
+    train_count = len(train) + len(valid)
+    clinic_count = {1448: 64, 1450: 62}.get(train_count)
+    if clinic_count is None:
+        raise ValueError("Expected documented training pool size 1448 or 1450 (train+optional val)")
+    expected_counts = dict(PAPER_TEST_COUNTS, **{"CVC-ClinicDB": clinic_count})
     train_hash = image_hashes(train)
     valid_hash = image_hashes(valid)
     if train_hash & valid_hash:
         raise ValueError("Exact image overlap between training and validation")
     counts = {"train": len(train), "validation": len(valid)}
-    for name, expected in PAPER_TEST_COUNTS.items():
+    for name, expected in expected_counts.items():
         pairs = pair_index(Path(test_root) / name)
         if len(pairs) != expected:
             raise ValueError("{} expected {} pairs, found {}".format(name, expected, len(pairs)))

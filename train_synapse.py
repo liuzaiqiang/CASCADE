@@ -44,7 +44,7 @@ parser.add_argument('--vit_name', type=str,
                     default='R50-ViT-B_16', help='select one vit model')
 parser.add_argument('--vit_patches_size', type=int,
                     default=16, help='vit_patches_size, default is 16')
-parser.add_argument('--model_variant', choices=['PVT-CASCADE', 'TransCASCADE'], default='PVT-CASCADE')
+parser.add_argument('--model_variant', choices=['PVT-CASCADE', 'TransCASCADE'], default='TransCASCADE')
 parser.add_argument('--pretrained_weight', default=None)
 parser.add_argument('--num_workers', type=int, default=8)
 parser.add_argument('--output_dir', default=None)

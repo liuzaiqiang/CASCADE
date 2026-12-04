@@ -1,3 +1,6 @@
+# 历史审计报告（已被本日后续改造覆盖）
+此前的Loss筛选功能已删除；当前运行说明以docs/HOW_TO_RUN.md末尾为准。以下记录为历史版本，不代表当前配置。
+
 # 2026-12-04 CASCADE复现专项审计
 
 范围：仅 liuzaiqiang/CASCADE/codex_fix_1。初始分支头 b2c836cd282e12384d8744fd5dc5e4cab33d1ab5；EMCAD_20261117/261129_DySampledtscy_PointRendkndxh 仅读取参考，未写入。原论文 WACV 2023 Medical Image Segmentation via Cascaded Attention Decoding，官方仓库 https://github.com/SLDGroup/CASCADE 。该仓库包含PVT-CASCADE和TransCASCADE两个变体。原作者环境Python3.8/PyTorch1.11/torchvision0.12，原作者Synapse结果81.06/20.23与82.68/17.34（Dice百分比/HD95），不是本分支运行结果。

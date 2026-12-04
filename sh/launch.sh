@@ -52,7 +52,7 @@ SEED="${SEED:-2222}"
 case "$FAMILY" in
  synapse)
 # 模型变体区分PVT编码器与CNN-ViT混合编码器；对应权重结构不同，不可混用。默认值参照原作者入口及本次PVT对比目标。
-  VARIANT="${MODEL_VARIANT:-PVT-CASCADE}"
+  VARIANT="${MODEL_VARIANT:-TransCASCADE}"
 # IMG_SIZE定义网络输入高宽；BATCH_SIZE定义一次数据加载的样本数量；MAX_EPOCHS决定完整训练轮数；BASE_LR决定优化器初始学习率。修改任一值会改变实验配置，尤其Polyp每个batch含三尺度更新，显存和更新次数不能只按名义batch推断。
   IMG_SIZE="${IMG_SIZE:-224}"; BATCH_SIZE="${BATCH_SIZE:-24}"; MAX_EPOCHS="${MAX_EPOCHS:-150}"; BASE_LR="${BASE_LR:-0.0001}"
 # 数据加载子进程数可依服务器CPU和共享内存调整；0通常用于排查多进程读取问题。增加worker不会增大模型参数，但可能增加内存占用。

@@ -149,7 +149,7 @@ def trainer_synapse(args, model, snapshot_path):
     max_epoch = args.max_epochs
     max_iterations = args.max_epochs * len(trainloader)
     logging.info("{} iterations per epoch. {} max iterations ".format(len(trainloader), max_iterations))
-    best_performance = -1.0
+    best_performance = 0.0
     candidates = []
     run_dir = Path(snapshot_path)
     full_count = 0
@@ -233,7 +233,7 @@ def trainer_synapse(args, model, snapshot_path):
         append_csv(run_dir / "synapse_epoch_dice.csv", {"epoch": epoch, "mean_dice": performance, "mean_train_loss": epoch_loss, "seconds": elapsed})
         # 与EMCAD参考一致：关闭Top-N仅严格刷新best；开启时仅保留榜单候选，不额外保存best/周期权重。
         if not args.synapse_topk_enabled:
-            if performance > best_performance:
+            if performance >= best_performance:
                 save_weights_atomic(model, run_dir / "best.pth")
                 logging.info("Saved best.pth epoch=%d dice=%.6f train_loss=%.8f", epoch, performance, epoch_loss)
         elif should_enter_topk(performance, candidates, args.synapse_topk_size,

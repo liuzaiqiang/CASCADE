@@ -38,8 +38,11 @@ export SAVE_LAST="${SAVE_LAST:-1}"
 
 # ==================== 服务器路径（通常无需修改） ====================
 # 不设置则由统一启动器自动探测Conda；显式双空可沿用当前激活环境。
-# export CONDA_BASE="/absolute/path/to/conda"
-# export CONDA_ENV_PREFIX="/absolute/path/to/conda/envs/cascade"
+#210
+export CONDA_BASE="${CONDA_BASE:-/home/lzq/lzqEnvs/miniconda3}"
+export CONDA_ENV_PREFIX="${CONDA_ENV_PREFIX:-/home/lzq/lzqEnvs/miniconda3/envs/cascade}"
+
+
 # 公共资产默认相对于项目根向上四级；不同目录布局时才取消注释并配置。
 # export DATA_ROOT="/absolute/path/to/data"
 # export PRETRAINED_ROOT="/absolute/path/to/pretrained_pth"

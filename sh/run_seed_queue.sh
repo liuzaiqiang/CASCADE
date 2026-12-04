@@ -33,8 +33,11 @@ export CONTINUE_ON_ERROR="${CONTINUE_ON_ERROR:-0}"
 # export POLYP_PROTOCOL=paper
 # export DATASET_NAME=all
 # export CHECKPOINT_MAP="/absolute/path/to/seed_checkpoint.tsv"
-# export CONDA_BASE="/absolute/path/to/conda"
-# export CONDA_ENV_PREFIX="/absolute/path/to/conda/envs/cascade"
+#210
+export CONDA_BASE="${CONDA_BASE:-/home/lzq/lzqEnvs/miniconda3}"
+export CONDA_ENV_PREFIX="${CONDA_ENV_PREFIX:-/home/lzq/lzqEnvs/miniconda3/envs/cascade}"
+
+
 # export DATA_ROOT="/absolute/path/to/data"
 # export PRETRAINED_ROOT="/absolute/path/to/pretrained_pth"
 # ==================== 队列实现（通常无需修改） ====================

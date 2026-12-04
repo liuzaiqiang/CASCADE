@@ -43,7 +43,7 @@ parser.add_argument('--deterministic', type=int,  default=1, help='whether use d
 parser.add_argument('--base_lr', type=float,  default=0.0001, help='segmentation network learning rate')
 parser.add_argument('--seed', type=int, default=2222, help='random seed')
 parser.add_argument('--vit_patches_size', type=int, default=16, help='vit_patches_size, default is 16')
-parser.add_argument('--model_variant', choices=['PVT-CASCADE', 'TransCASCADE'], default='PVT-CASCADE')
+parser.add_argument('--model_variant', choices=['PVT-CASCADE', 'TransCASCADE'], default='TransCASCADE')
 parser.add_argument('--pretrained_weight', default=None)
 parser.add_argument('--checkpoint', required=True)
 parser.add_argument('--eval_split', choices=['test_vol'], default='test_vol')

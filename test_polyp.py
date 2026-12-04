@@ -17,19 +17,49 @@ if __name__ == '__main__':
     parser.add_argument('--dataset_name', default='ColonDB')
     parser.add_argument('--data_root', default=str(POLYP_ROOT))
     parser.add_argument('--output_dir', required=True)
+    parser.add_argument('--polyp_protocol', choices=['internal', 'paper'], default='internal')
+    parser.add_argument('--paper_root', default=None)
     opt = parser.parse_args()
     from lib.experiment_paths import check_checkpoint
-    opt.pth_path = check_checkpoint(opt.pth_path, {'img_size': opt.testsize, 'dataset_name': opt.dataset_name})
+    from pathlib import Path
+    import json
+    from lib.polyp_protocol import PAPER_DATASET, PAPER_TEST_COUNTS, canonical_test_name, pair_index
+    from lib.project_paths import DATA_ROOT
+    expected_dataset = PAPER_DATASET if opt.polyp_protocol == 'paper' else opt.dataset_name
+    opt.pth_path = check_checkpoint(opt.pth_path, {'img_size': opt.testsize, 'dataset_name': expected_dataset})
+    config = json.loads((Path(opt.pth_path).parent / 'config.json').read_text(encoding='utf-8'))
+    if config.get('polyp_protocol', 'internal') != opt.polyp_protocol:
+        raise ValueError('Training and testing polyp protocols differ')
+    if opt.polyp_protocol == 'paper':
+        opt.paper_root = str(Path(opt.paper_root or config['paper_root']).expanduser().resolve())
+        if Path(opt.paper_root) != Path(config['paper_root']).resolve():
+            raise ValueError('Paper root differs from the training protocol')
+        names = list(PAPER_TEST_COUNTS) if opt.dataset_name == 'all' else [canonical_test_name(opt.dataset_name)]
+        if config.get('checkpoint_policy') == 'fixed_final_epoch' and Path(opt.pth_path).name != 'last.pth':
+            raise ValueError('Fixed-final protocol requires last.pth')
+    else:
+        names = [opt.dataset_name]
     
     #torch.cuda.set_device(0)  # set your gpu device
     
     model = PVT_CASCADE(pretrained=False)
     model.cuda()
     
-    for _data_name in [opt.dataset_name]:
+    from lib.file_load_audit import audit_load
+    with audit_load('segmentation_checkpoint', opt.pth_path, purpose='test', strict=True):
+        model.load_state_dict(torch.load(opt.pth_path, map_location='cpu'), strict=True)
+    model.eval()
+    import csv
+    summary = []
+    for _data_name in names:
 
         ##### put data_path here #####
-        data_path = os.path.join(opt.data_root, _data_name, 'test')
+        if opt.polyp_protocol == 'paper':
+            data_path = str(Path(opt.paper_root) / 'TestDataset' / _data_name)
+            if len(pair_index(data_path)) != PAPER_TEST_COUNTS[_data_name]:
+                raise ValueError('Unexpected paper test count: ' + _data_name)
+        else:
+            data_path = os.path.join(opt.data_root, _data_name, 'test')
         
         ##### save_path #####
         save_path = os.path.join(opt.output_dir, _data_name, '')
@@ -37,10 +67,7 @@ if __name__ == '__main__':
         os.makedirs(save_path, exist_ok=False)
         from lib.experiment_paths import record
         record(save_path, opt, phase='test', family='polyp', checkpoint=opt.pth_path)
-        from lib.file_load_audit import audit_load
-        with audit_load('segmentation_checkpoint', opt.pth_path, purpose='test', strict=True):
-            model.load_state_dict(torch.load(opt.pth_path, map_location='cpu'), strict=True)
-        model.eval()
+        # 同一份权重仅加载一次，五个测试集不得分别选择checkpoint。
         
         print('Evaluating ' + data_path)
         
@@ -50,6 +77,7 @@ if __name__ == '__main__':
         num1 = test_loader.size
         DSC = 0.0
         JACARD = 0.0
+        rows = []
         # No accumulation of large prediction/GT arrays in memory.
         for i in range(num1):
             image, gt, name = test_loader.load_data()
@@ -90,10 +118,21 @@ if __name__ == '__main__':
             dice = '{:.4f}'.format(dice)
             dice = float(dice)
             DSC += dice
+            rows.append((name, dice, jacard))
             
         print('*****************************************************')
+        with open(os.path.join(save_path, 'case_metrics.csv'), 'w', newline='', encoding='utf-8') as stream:
+            writer = csv.writer(stream)
+            writer.writerow(['sample', 'dice', 'iou'])
+            writer.writerows(rows)
+        summary.append((_data_name, num1, DSC/num1, JACARD/num1))
         print('Dice Score: ' + str(DSC/num1))
         print('Jacard Score: ' + str(JACARD/num1))
         
         print(_data_name, 'Finish!')
         print('*****************************************************')
+
+    with open(os.path.join(opt.output_dir, 'summary.csv'), 'x', newline='', encoding='utf-8') as stream:
+        writer = csv.writer(stream)
+        writer.writerow(['dataset', 'count', 'mean_dice', 'mean_iou'])
+        writer.writerows(summary)

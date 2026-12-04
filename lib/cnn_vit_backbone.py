@@ -274,35 +274,10 @@ class Embeddings(nn.Module):
         else:
             # 设置编码器多尺度特征（features）：计算或取得 None，供当前 forward 中的后续语句使用。
             features = None
-        # 设置网络输入边长（img_size）：计算或取得 _pair(im_size)，供当前 forward 中的后续语句使用。
-        img_size = _pair(im_size)
-
-        if self.config.patches.get("grid") is not None:   # ResNet
-            # 设置grid_size（grid_size）：计算或取得 self.config.patches["grid"]，供当前 forward 中的后续语句使用。
-            grid_size = self.config.patches["grid"]
-            # 设置patch_size（patch_size）：计算或取得 (img_size[0] // 16 // grid_size[0], img_size[1] // 16 // grid_size[1])，供当前 forward 中的后续语句使用。
-            patch_size = (img_size[0] // 16 // grid_size[0], img_size[1] // 16 // grid_size[1])
-            # 设置patch_size_real（patch_size_real）：计算或取得 (patch_size[0] * 16, patch_size[1] * 16)，供当前 forward 中的后续语句使用。
-            patch_size_real = (patch_size[0] * 16, patch_size[1] * 16)
-            # 设置n_patches（n_patches）：计算或取得 (img_size[0] // patch_size_real[0]) * (img_size[1] // patch_size_real[1])，供当前 forward 中的后续语句使用。
-            n_patches = (img_size[0] // patch_size_real[0]) * (img_size[1] // patch_size_real[1])  
-        # 上述条件不成立时执行此备用分支。
-        else:
-            # 设置patch_size（patch_size）：计算或取得 _pair(self.config.patches["size"])，供当前 forward 中的后续语句使用。
-            patch_size = _pair(self.config.patches["size"])
-            # 设置n_patches（n_patches）：计算或取得 (img_size[0] // patch_size[0]) * (img_size[1] // patch_size[1])，供当前 forward 中的后续语句使用。
-            n_patches = (img_size[0] // patch_size[0]) * (img_size[1] // patch_size[1])
-        # 设置self.patch_embeddings（self.patch_embeddings）：计算或取得 Conv2d(in_channels=self.in_channels,，供当前 forward 中的后续语句使用。
-        self.patch_embeddings = Conv2d(in_channels=self.in_channels,
-                                       # 设置out_channels（out_channels）：计算或取得 self.config.hidden_size,，供当前 forward 中的后续语句使用。
-                                       out_channels=self.config.hidden_size,
-                                       # 设置kernel_size（kernel_size）：计算或取得 patch_size,，供当前 forward 中的后续语句使用。
-                                       kernel_size=patch_size,
-                                       # 设置stride（stride）：将张量或模块转换到目标设备或数据类型，保证计算双方兼容。
-                                       stride=patch_size).cuda()
-        # 设置self.position_embeddings（self.position_embeddings）：将张量或模块转换到目标设备或数据类型，保证计算双方兼容。
-        self.position_embeddings = nn.Parameter(torch.zeros(1, n_patches, self.config.hidden_size).cuda())
-        
+        # 补丁投影和位置编码必须复用 __init__ 中注册的参数。
+        # 不得在 forward 中重新创建模块：否则预训练参数被覆盖，优化器仍持有旧参数，
+        # 并且验证阶段会改变模型状态。输入分辨率由构造模型时的 img_size 决定。
+        # 保留 im_size 形参兼容现有调用接口，实际 token 数在下方校验。
         # 设置当前特征张量（x）：计算或取得 self.patch_embeddings(x) # (B, hidden. n_patches^(1/2), n_patches^(1/2))，供当前 forward 中的后续语句使用。
         x = self.patch_embeddings(x)  # (B, hidden. n_patches^(1/2), n_patches^(1/2))
         # 设置当前特征张量（x）：按给定形状重塑张量，保持元素总数；注意view对存储连续性的要求。
@@ -311,6 +286,13 @@ class Embeddings(nn.Module):
         x = x.transpose(-1, -2)  # (B, n_patches, hidden)
 
         # 设置embeddings（embeddings）：计算或取得 x + self.position_embeddings，供当前 forward 中的后续语句使用。
+        # 固定分辨率模型必须与初始化时的位置编码网格一致；不能静默重建权重。
+        if x.shape[1:] != self.position_embeddings.shape[1:]:
+            raise ValueError(
+                "Patch token shape {} does not match initialized position embeddings {}; "
+                "construct TransCASCADE with the actual input img_size.".format(
+                    tuple(x.shape[1:]), tuple(self.position_embeddings.shape[1:]))
+            )
         embeddings = x + self.position_embeddings
         # 设置embeddings（embeddings）：计算或取得 self.dropout(embeddings)，供当前 forward 中的后续语句使用。
         embeddings = self.dropout(embeddings)

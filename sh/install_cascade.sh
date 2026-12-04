@@ -3,6 +3,9 @@
 # 采用原 requirements.txt 指定的 CUDA 11.3 wheel；不升级系统驱动、不修改 base 或 EMCAD 环境。
 # 默认后台执行，安装日志和 PID 放项目根 logs/install_cascade_... 中。
 set -Eeuo pipefail
+# 可在这里配置服务器专用安装根与完整环境路径；留空时动态探测已有conda。
+export CONDA_BASE="${CONDA_BASE:-}"
+export CONDA_ENV_PREFIX="${CONDA_ENV_PREFIX:-}"
 SCRIPT_PATH="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/$(basename "${BASH_SOURCE[0]}")"
 PROJECT_DIR="$(cd "$(dirname "$SCRIPT_PATH")/.." && pwd)"
 # INSTALL_LOG_ROOT 可覆盖安装日志根；通常与训练 logs 共用，方便追溯安装失败原因。
@@ -32,7 +35,10 @@ if [[ -z "${CONDA_BASE:-}" ]]; then
 fi
 source "$CONDA_BASE/etc/profile.d/conda.sh"
 # 固定独立名称，防止把 CASCADE 的历史依赖装进 EMCAD 或 base。
-ENV_NAME=cascade
+CONDA_ENV_PREFIX="${CONDA_ENV_PREFIX:-$CONDA_BASE/envs/cascade}"
+[[ "$CONDA_ENV_PREFIX" = /* && "$CONDA_ENV_PREFIX" != "$CONDA_BASE" ]] || { echo "Invalid CONDA_ENV_PREFIX" >&2; exit 2; }
+export CONDA_ENV_PREFIX
+printf 'CONDA_BASE=%s\nCONDA_ENV_PREFIX=%s\n' "$CONDA_BASE" "$CONDA_ENV_PREFIX"
 # 所有下载源只作用于该安装进程，不永久修改 .condarc / pip.conf。
 CONDA_CHANNEL="${CONDA_CHANNEL:-defaults}"
 PIP_INDEX="${PIP_INDEX:-https://pypi.org/simple}"
@@ -42,14 +48,14 @@ STEP=01_preflight
 echo "[STEP] $STEP"
 nvidia-smi --query-gpu=name,driver_version --format=csv,noheader
 # 发现同名环境立即停止，不删除、不重装现有环境，即便它可能是此前失败留下的环境。
-if conda env list --json | "$CONDA_BASE/bin/python" -c 'import json,sys,pathlib; sys.exit(0 if any(pathlib.Path(p).name=="cascade" for p in json.load(sys.stdin)["envs"]) else 1)'; then
-    echo '[ERROR] cascade already exists; existing environment left untouched.' >&2
+if [[ -e "$CONDA_ENV_PREFIX" || -L "$CONDA_ENV_PREFIX" ]]; then
+    echo '[ERROR] target prefix already exists; existing environment left untouched.' >&2
     exit 1
 fi
 STEP=02_create_conda_env
 echo "[STEP] $STEP"
-conda create -y -n "$ENV_NAME" --override-channels -c "$CONDA_CHANNEL" python=3.8.20 pip
-conda activate "$ENV_NAME"
+conda create -y -p "$CONDA_ENV_PREFIX" --override-channels -c "$CONDA_CHANNEL" python=3.8.20 pip
+conda activate "$CONDA_ENV_PREFIX"
 unset PYTHONPATH PYTHONHOME PIP_EXTRA_INDEX_URL PIP_FIND_LINKS PIP_NO_INDEX PIP_CONSTRAINT PIP_REQUIREMENT
 export PYTHONNOUSERSITE=1 MPLBACKEND=Agg PIP_CONFIG_FILE=/dev/null PIP_INDEX_URL="$PIP_INDEX" PIP_DEFAULT_TIMEOUT=120
 STEP=03_bootstrap

@@ -13,6 +13,10 @@ export INSTALL_GPU="${INSTALL_GPU:-0}"
 # Automatically resume installer-managed environments; 0 requests validation only.
 # 是否自动续装带管理标记的已有环境；使用外部已配置值或此处指定的默认值。
 export CASCADE_REPAIR="${CASCADE_REPAIR:-1}"
+# auto：完整源码存在时验收模型，否则只验收虚拟环境；full：强制完整源码；env：只验收环境。
+export CASCADE_VALIDATION="${CASCADE_VALIDATION:-auto}"
+# 可选：模型源码位于其他目录时，指定其绝对路径；默认使用安装脚本所在项目根目录。
+export CASCADE_PROJECT_DIR="${CASCADE_PROJECT_DIR:-}"
 # Community conda-forge mirrors only; bypass unrelated external plugin hooks.
 # Disabling plugins requires the built-in classic solver (libmamba is a plugin).
 # 关闭外部Conda插件，避免社区镜像terms.json请求；使用外部已配置值或此处指定的默认值。
@@ -107,6 +111,42 @@ trap 'exit 143' TERM
 # 校验当前配置或文件状态，条件不满足时按脚本定义的失败策略处理。
 [[ "$(uname -s)" == Linux && "$(uname -m)" == x86_64 ]]
 # 在当前Shell中加载指定脚本的函数或环境设置，不创建隔离的子Shell。
+# 在安装任何软件包前检查安装文件与验收所需源码，避免下载结束后才发现路径错误。
+STEP=00_project_preflight
+echo "[STEP] $STEP"
+printf 'INSTALL_PROJECT_DIR=%s\n' "$PROJECT_DIR"
+case "$CASCADE_VALIDATION" in auto|full|env) ;; *) echo '[ERROR] CASCADE_VALIDATION must be auto, full, or env.' >&2; exit 2;; esac
+# 依赖清单及安装辅助文件必须存在，不能将本地文件错误当作镜像源错误反复重试。
+for required_file in requirements-cascade-cu113.txt sh/conda_paths.sh sh/cascade_wheels.sh; do
+    if [[ ! -s "$PROJECT_DIR/$required_file" || ! -r "$PROJECT_DIR/$required_file" ]]; then
+        printf '[ERROR] Missing or unreadable installer file: %s\n' "$PROJECT_DIR/$required_file" >&2
+        echo '[ERROR] Sync the complete installer files from the CASCADE branch.' >&2
+        exit 2
+    fi
+done
+# 安装文件所在目录与模型源码目录分离，避免将不完整的部署目录当作模型根目录。
+MODEL_PROJECT_DIR="${CASCADE_PROJECT_DIR:-$PROJECT_DIR}"
+MODEL_PROJECT_DIR="$(realpath -m "$MODEL_PROJECT_DIR")"
+printf 'MODEL_PROJECT_DIR=%s\nVALIDATION_REQUEST=%s\n' "$MODEL_PROJECT_DIR" "$CASCADE_VALIDATION"
+# 显式列出模型验收依赖的文件；完整源码模式不得静默跳过测试。
+model_required=(lib/networks.py lib/decoders.py lib/pvtv2.py lib/cnn_vit_backbone.py lib/vit_seg_configs.py lib/vit_seg_modeling_resnet_skip.py utils/utils.py utils/dataset_synapse.py utils/dataset_ACDC.py utils/dataloader.py tools/install_acceptance.py tests/test_synapse_topn.py tests/test_acdc_topn.py tests/test_polyp_topn.py train_synapse.py train_ACDC.py train_polyp.py test_synapse.py test_ACDC.py test_polyp.py trainer.py)
+missing_model_files=()
+for required_file in "${model_required[@]}"; do
+    [[ -f "$MODEL_PROJECT_DIR/$required_file" && -r "$MODEL_PROJECT_DIR/$required_file" ]] || missing_model_files+=("$required_file")
+done
+VALIDATION_SCOPE=full
+if [[ "$CASCADE_VALIDATION" == env ]]; then
+    VALIDATION_SCOPE=env
+elif (( ${#missing_model_files[@]} > 0 )); then
+    printf '[MISSING MODEL FILE] %s\n' "${missing_model_files[@]}"
+    if [[ "$CASCADE_VALIDATION" == full || -n "$CASCADE_PROJECT_DIR" ]]; then
+        echo '[ERROR] Incomplete model project; sync the source tree or correct CASCADE_PROJECT_DIR.' >&2
+        exit 2
+    fi
+    echo '[WARN] Model source tree is incomplete. Running environment-only acceptance; project tests will NOT be marked passed.'
+    VALIDATION_SCOPE=env
+fi
+printf 'VALIDATION_SCOPE=%s\n' "$VALIDATION_SCOPE"
 source "$PROJECT_DIR/sh/conda_paths.sh"
 cascade_resolve_conda
 # 调整Shell执行选项，控制异常退出、未定义变量、管道失败或临时兼容旧Conda脚本的行为。
@@ -269,7 +309,7 @@ export PYTHONNOUSERSITE=1 MPLBACKEND=Agg PIP_CONFIG_FILE=/dev/null PIP_INDEX_URL
 # 使用当前环境的pip处理指定版本依赖；安装失败会由退出码触发备用源或停止流程。
 pip_install_mirrors() {
     # 声明函数内部变量，限制变量作用域，避免覆盖调用者同名状态。
-    local source
+    local source pip_output
     # 声明函数内部变量，限制变量作用域，避免覆盖调用者同名状态。
     local -a fallback_indexes
     read -r -a fallback_indexes <<< "$PIP_FALLBACK_INDEXES"
@@ -280,7 +320,10 @@ pip_install_mirrors() {
         # 将当前参数、状态或错误写入日志，便于定位执行到哪一步。
         printf '[PIP INSTALL] %s\n' "$source"
         # 判断此条件是否成立，按结果进入对应分支；不满足则继续备用处理。
-        if python -m pip install --index-url "$source" --timeout 45 --retries 2 "$@"; then
+        # 保留实时安装日志，同时识别与镜像无关的确定性错误。
+        pip_output="$(mktemp "$RUN_LOG_DIR/pip-attempt.XXXXXX")"
+        if python -m pip install --index-url "$source" --timeout 45 --retries 2 "$@" 2>&1 | tee "$pip_output"; then
+            rm -f "$pip_output"
             # 设置 PIP_INDEX，供后续路径解析、参数传递或状态判断使用；右侧表达式决定实际值。
             PIP_INDEX="$source"
             # 导出 PIP_INDEX_URL 供子进程继承；使用外部已配置值或此处指定的默认值。
@@ -289,6 +332,11 @@ pip_install_mirrors() {
             return 0
         fi
         # 将当前参数、状态或错误写入日志，便于定位执行到哪一步。
+        # 本地文件缺失和版本解析冲突不会因更换镜像而消失。
+        if grep -Eq 'ResolutionImpossible|Could not open requirements file' "$pip_output"; then
+            echo "[ERROR] Deterministic pip failure; not retrying other mirrors. Details: $pip_output" >&2
+            return 2
+        fi
         printf '[WARN] pip mirror failed: %s\n' "$source" >&2
     done
     # 将当前参数、状态或错误写入日志，便于定位执行到哪一步。
@@ -371,18 +419,75 @@ STEP=06_dependency_validation
 echo "[STEP] $STEP"
 # 使用当前环境的pip处理指定版本依赖；安装失败会由退出码触发备用源或停止流程。
 python -m pip check
-cd "$PROJECT_DIR"
-# Syntax checks and CPU-only regression tests before GPU acceptance.
-# 用激活环境中的解释器执行指定检查或模块，失败返回非零状态。
-python -m compileall -q lib utils tools train_synapse.py train_ACDC.py train_polyp.py test_synapse.py test_ACDC.py test_polyp.py trainer.py
-# 用激活环境中的解释器执行指定检查或模块，失败返回非零状态。
-python -m unittest discover -s tests -p 'test_*topn.py'
-# 设置 STEP，供后续路径解析、参数传递或状态判断使用；右侧表达式决定实际值。
+# 无论源码是否完整，都必须真实导入关键依赖，并验证 CUDA、cuDNN、MMCV CUDA 算子和反向传播。
+python -I -u - <<'PY'
+import importlib
+from importlib import metadata
+import sys
+
+# 验证核心固定版本，而非仅依赖 pip check 的声明元数据。
+assert sys.version_info[:3] == (3, 8, 20), sys.version
+for name, expected in {
+    "torch": "1.11.0+cu113", "torchvision": "0.12.0+cu113",
+    "mmcv-full": "1.6.2", "numpy": "1.24.4", "scipy": "1.10.1",
+    "scikit-image": "0.21.0", "MedPy": "0.5.1", "SimpleITK": "2.3.1",
+}.items():
+    actual = metadata.version(name)
+    assert actual == expected, (name, actual, expected)
+    print("VERSION PASS:", name, actual, flush=True)
+
+# 逐项导入，暴露二进制 ABI 或运行时依赖缺失问题。
+for name in (
+    "numpy", "scipy", "skimage", "sklearn", "pandas", "matplotlib",
+    "seaborn", "PIL", "cv2", "albumentations", "timm", "einops",
+    "ml_collections", "SimpleITK", "h5py", "nibabel", "medpy",
+    "tensorboardX", "thop", "pthflops", "torchsummary", "warmup_scheduler",
+    "loguru", "tqdm", "yaml", "tabulate", "torch", "torchvision", "mmcv", "mmcv.ops",
+):
+    importlib.import_module(name)
+    print("IMPORT PASS:", name, flush=True)
+
+import numpy as np
+import torch
+from mmcv.ops import nms
+from medpy.metric.binary import dc, hd95
+assert torch.version.cuda == "11.3", torch.version.cuda
+assert torch.cuda.is_available(), "CUDA unavailable"
+torch.cuda.set_device(0)
+print("GPU:", torch.cuda.get_device_name(0), "cuDNN:", torch.backends.cudnn.version(), flush=True)
+# NumPy/PyTorch 互操作及医学分割指标的最小数值检查。
+a = np.ones((2, 2), dtype=np.float32)
+assert np.array_equal(torch.from_numpy(a).numpy(), a)
+mask = np.zeros((8, 8, 8), dtype=np.uint8)
+mask[2:5, 2:5, 2:5] = 1
+assert dc(mask, mask) == 1 and hd95(mask, mask) == 0
+# 真实 GPU 卷积及梯度更新，而不只是检测显卡名称。
+model = torch.nn.Conv2d(3, 8, 3, padding=1).cuda()
+optimizer = torch.optim.AdamW(model.parameters(), lr=1e-3)
+loss = model(torch.randn(2, 3, 32, 32, device="cuda")).square().mean()
+loss.backward()
+assert model.weight.grad is not None and torch.isfinite(model.weight.grad).all()
+optimizer.step()
+# 实际执行 MMCV 的 CUDA 扩展算子，验证编译版本匹配。
+boxes = torch.tensor([[0., 0., 10., 10.], [1., 1., 9., 9.]], device="cuda")
+scores = torch.tensor([0.9, 0.8], device="cuda")
+_, keep = nms(boxes, scores, 0.5)
+assert keep.tolist() == [0], keep
+torch.cuda.synchronize()
+print("CASCADE ENVIRONMENT ACCEPTANCE PASS", flush=True)
+PY
+
+# 完整源码模式保留原项目回归测试和双模型 GPU 验收；环境模式不能伪造模型测试成功。
 STEP=07_model_gpu_validation
-# 将当前参数、状态或错误写入日志，便于定位执行到哪一步。
 echo "[STEP] $STEP"
-# 用激活环境中的解释器执行指定检查或模块，失败返回非零状态。
-python -u -m tools.install_acceptance
+if [[ "$VALIDATION_SCOPE" == full ]]; then
+    cd "$MODEL_PROJECT_DIR"
+    python -m compileall -q lib utils tools train_synapse.py train_ACDC.py train_polyp.py test_synapse.py test_ACDC.py test_polyp.py trainer.py
+    python -m unittest discover -s tests -p 'test_*topn.py'
+    python -u -m tools.install_acceptance
+else
+    echo '[SKIP] Project-specific tests and CASCADE model acceptance not run (environment-only mode).'
+fi
 # Clean only installer-owned wheel cache after full successful acceptance.
 # 判断此条件是否成立，按结果进入对应分支；不满足则继续备用处理。
 if [[ "$NEEDS_INSTALL" == 1 && -d "$CONDA_ENV_PREFIX/.cascade-wheel-cache" ]]; then
@@ -398,4 +503,11 @@ python -m pip freeze > "$RUN_LOG_DIR/pip-freeze.txt"
 # 执行Conda操作；显式环境路径与频道限制确保不误改其他环境。
 conda list --explicit > "$RUN_LOG_DIR/conda-explicit.txt"
 # 将当前参数、状态或错误写入日志，便于定位执行到哪一步。
-printf '[INSTALL SUCCESS] %s\nActivate: conda activate %q\nCONDA_BASE=%s\nCONDA_ENV_PREFIX=%s\n' "$(date '+%F %T %Z')" "$CONDA_PREFIX" "$CONDA_BASE" "$CONDA_PREFIX"
+# 将验收范围持久化，区分环境成功和完整模型验收成功。
+printf '%s\n' "$VALIDATION_SCOPE" > "$RUN_LOG_DIR/validation_scope"
+if [[ "$VALIDATION_SCOPE" == full ]]; then
+    printf '[INSTALL SUCCESS] %s (environment + project model acceptance)\n' "$(date '+%F %T %Z')"
+else
+    printf '[ENV INSTALL SUCCESS] %s (environment only; project model acceptance NOT RUN)\n' "$(date '+%F %T %Z')"
+fi
+printf 'Activate: conda activate %q\nCONDA_BASE=%s\nCONDA_ENV_PREFIX=%s\n' "$CONDA_PREFIX" "$CONDA_BASE" "$CONDA_PREFIX"

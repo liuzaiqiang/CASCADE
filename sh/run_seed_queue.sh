@@ -6,21 +6,44 @@
 #       bash sh/run_seed_queue.sh acdc 2222 3407
 # 默认整条队列nohup后台执行；每个seed使用独立训练日志、配置和权重目录。
 set -euo pipefail
+# ==================== 常用队列配置（优先修改这里） ====================
+# train仅训练；train-test每个种子训练后自动测试；test只测试显式权重。
+export QUEUE_MODE="${QUEUE_MODE:-train}"
+# 物理GPU编号；同一用户同一GPU的CASCADE队列互斥。
+export CUDA_DEVICE="${CUDA_DEVICE:-0}"
+# 0遇到失败即停止，1继续其余种子，最终仍记录非零退出码。
+export CONTINUE_ON_ERROR="${CONTINUE_ON_ERROR:-0}"
+# 以下参数留空/不设置时由对应单次训练入口提供任务专属默认值。
+# export MODEL_VARIANT="PVT-CASCADE"
+# export IMG_SIZE=224
+# export BATCH_SIZE=12
+# export MAX_EPOCHS=150
+# export BASE_LR=0.0001
+# export NUM_WORKERS=4
+# export SAVE_LAST=1
+# export SYNAPSE_TOPK_ENABLED=1
+# export SYNAPSE_TOPK_SIZE=6
+# export SYNAPSE_TOPK_DICE_THRESHOLD=0.0
+# export ACDC_TOPK_ENABLED=1
+# export ACDC_TOPK_SIZE=6
+# export ACDC_TOPK_DICE_THRESHOLD=80.0
+# export POLYP_TOPK_ENABLED=1
+# export POLYP_TOPK_SIZE=6
+# export POLYP_TOPK_DICE_THRESHOLD=0.0
+# export POLYP_PROTOCOL=paper
+# export DATASET_NAME=all
+# export CHECKPOINT_MAP="/absolute/path/to/seed_checkpoint.tsv"
+# export CONDA_BASE="/absolute/path/to/conda"
+# export CONDA_ENV_PREFIX="/absolute/path/to/conda/envs/cascade"
+# export DATA_ROOT="/absolute/path/to/data"
+# export PRETRAINED_ROOT="/absolute/path/to/pretrained_pth"
+# ==================== 队列实现（通常无需修改） ====================
 set +m
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 SCRIPT_PATH="$SCRIPT_DIR/$(basename "${BASH_SOURCE[0]}")"
 PROJECT_DIR="$(cd "$SCRIPT_DIR/.." && pwd)"
-# 可选的服务器配置统一覆盖各单次启动器；不设置则继承对应start_train脚本自己的默认值。
-# export CONDA_BASE="/home/mlf/anaconda3"
-# export CONDA_ENV_PREFIX="/home/mlf/anaconda3/envs/cascade"
-# CONTINUE_ON_ERROR=0遇到首个失败立即停止；1继续剩余seed，但队列最终返回非零。
-CONTINUE_ON_ERROR="${CONTINUE_ON_ERROR:-0}"
 [[ "$CONTINUE_ON_ERROR" =~ ^[01]$ ]] || { echo "CONTINUE_ON_ERROR must be 0 or 1" >&2; exit 2; }
-# train沿用EMCAD默认只训练；train-test每个seed先训练再测试；test仅测试显式指定权重。
-QUEUE_MODE="${QUEUE_MODE:-train}"
 case "$QUEUE_MODE" in train|train-test|test) ;; *) echo "Invalid QUEUE_MODE" >&2; exit 2;; esac
-# 同一Linux用户的CASCADE队列按物理GPU编号互斥；不同GPU允许并行。
-export CUDA_DEVICE="${CUDA_DEVICE:-0}"
 [[ "$CUDA_DEVICE" =~ ^(0|[1-9][0-9]*)$ ]] || { echo "Queue requires one numeric physical GPU index" >&2; exit 2; }
 if [[ "$QUEUE_MODE" != train ]]; then
     command -v python3 >/dev/null

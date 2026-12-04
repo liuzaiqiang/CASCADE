@@ -1,19 +1,41 @@
 #!/usr/bin/env bash
-# 统一入口默认后台执行。此文件只负责阶段和任务，真正的参数组装位于launch.sh，避免六处默认值漂移。
-# CUDA_DEVICE：物理GPU编号，默认0。CUDA_VISIBLE_DEVICES限制可见卡，Python中的cuda:0表示映射后的第一张卡，不一定是物理0。双卡服务器同时启动不同实验应显式指定0或1，不能把显存大小简单相加。
-# CONDA_BASE / CONDA_ENV_PREFIX：默认自动定位cascade；也可显式指定路径，统一启动器负责激活。建议先conda activate cascade，避免误用EMCAD依赖或系统Python。
-# PYTHON_BIN：默认python；可指定环境中的绝对解释器路径。DATA_ROOT、PRETRAINED_ROOT分别覆盖公共数据和编码器权重根，默认都从项目根上四级定位。PRETRAINED_WEIGHT仅训练时覆盖具体编码器权重；测试仅加载完整分割checkpoint。
-# 输出目录由Python实际解析参数生成，日志、PID集中在项目根logs/；追加的命令行参数优先于默认参数。不要根据日志文件名判断覆盖后的真实参数，以COMMAND与config.json为准。
-# MODEL_VARIANT默认TransCASCADE（原作者训练/测试入口），可显式选择论文报告的PVT-CASCADE。IMG_SIZE默认224，必须是32的倍数；BATCH_SIZE默认24，控制一次优化器更新的切片数，不是病例数；MAX_EPOCHS默认150；BASE_LR默认0.0001，对AdamW初始学习率及固定学习率生效；SEED默认2222，控制随机初始化与数据增强。
-# NUM_WORKERS默认8，用于并行读取切片，内存或共享内存不足时可降低；Top-N默认开启、N=6、门槛0%；关闭才按作者规则保存best.pth。18个训练病例、12个评价病例，不另外拆分，评价集用于选权重，不是独立盲测。
-# SMOKE_TEST=1仅供训练调试，会把实际epoch设为1，MAX_TRAIN_BATCHES默认2、MAX_VALID_CASES默认1，限制训练和评价工作量；不允许使用冒烟权重做正式结果。SAVE_PNG=1仅测试时输出分割叠加图，可能增加I/O。
-# CHECKPOINT：显式给出本次要评价的完整分割权重；禁止自动挑选最新或最优实验，以避免把其他超参数的模型误作本次结果。测试尺寸、模型变体必须和训练config.json一致。OUTPUT_DIR可在Polyp测试中覆盖预测保存目录。
-# set -euo pipefail：未处理命令失败、未定义变量或管道失败立即退出；exec替换当前包装Shell，所有附加参数按原样转交，不使用eval。
+# 该入口仅设置用户常改的参数并调用统一启动器；实际 Python 参数、日志及 nohup 由 launch.sh 管理。
 set -euo pipefail
-# 服务器专属配置（可直接改下面两行；外部环境变量优先）。使用 - 而非 :- 保留显式空值。
-# CONDA_BASE 是已有Conda安装根目录，CONDA_ENV_PREFIX 是本项目环境绝对路径；不是环境名称字符串。
-# 默认自动定位cascade；显式双空保留当前环境模式；外部环境变量优先。
- # Set explicit paths here if needed; leave unset for automatic discovery.
+
+# ==================== 常用实验参数（优先修改这里） ====================
+# 物理 GPU 编号；单个任务仅使用一张卡，队列会继承该值。
+export CUDA_DEVICE="${CUDA_DEVICE:-0}"
+# 可选 TransCASCADE 或 PVT-CASCADE；测试必须与训练一致，不能混用模型权重。
+export MODEL_VARIANT="${MODEL_VARIANT:-TransCASCADE}"
+# 随机种子；队列通过外部变量逐次传入，显式设置优先于这里的默认值。
+export SEED="${SEED:-2222}"
+# 网络输入的边长，需与训练配置一致；多器官任务通常使用224，息肉使用352。
+export IMG_SIZE="${IMG_SIZE:-224}"
+# 记录训练配置使用的批量大小；实际三维病例评估按切片推理。
+export BATCH_SIZE="${BATCH_SIZE:-24}"
+# 与训练配置对应的轮数，仅供测试配置及日志追溯。
+export MAX_EPOCHS="${MAX_EPOCHS:-150}"
+# AdamW 初始学习率，测试时用于追溯训练配置。
+export BASE_LR="${BASE_LR:-0.0001}"
+# 完整分割模型.pth的绝对路径，必填；同级须保留config.json。
+export CHECKPOINT="${CHECKPOINT:-}"
+# 1保存分割叠加PNG，增加磁盘与I/O开销。
+export SAVE_PNG="${SAVE_PNG:-0}"
+# 1仅测试有限病例，不能作为正式结果。
+export SMOKE_TEST="${SMOKE_TEST:-0}"
+# 仅冒烟模式生效。
+export MAX_TEST_CASES="${MAX_TEST_CASES:-1}"
+
+# ==================== 服务器路径（通常无需修改） ====================
+# 不设置则由统一启动器自动探测Conda；显式双空可沿用当前激活环境。
 # export CONDA_BASE="/absolute/path/to/conda"
 # export CONDA_ENV_PREFIX="/absolute/path/to/conda/envs/cascade"
+# 公共资产默认相对于项目根向上四级；不同目录布局时才取消注释并配置。
+# export DATA_ROOT="/absolute/path/to/data"
+# export PRETRAINED_ROOT="/absolute/path/to/pretrained_pth"
+# Python可执行文件默认使用激活环境中的python；通常无需设置。
+# export PYTHON_BIN="python"
+
+# ==================== 启动逻辑（通常无需修改） ====================
+# exec替换当前包装进程，原样传递追加参数；队列模式等待实际Python退出。
 exec bash "$(dirname "${BASH_SOURCE[0]}")/launch.sh" test synapse "$@"

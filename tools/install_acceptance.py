@@ -16,8 +16,8 @@ import numpy as np
 import torch
 # 导入 torchvision，使后续代码可以访问对应库的接口。
 import torchvision
-# 从 medpy.metric.binary 引入 dc, hd95, jc, asd，供本文件的install_acceptance.py逻辑调用。
-from medpy.metric.binary import dc, hd95, jc, asd
+# 从 medpy.metric.binary 引入 dc, hd95, jc, asd, assd，供本文件的install_acceptance.py逻辑调用。
+from medpy.metric.binary import dc, hd95, jc, asd, assd
 # 从 lib.networks 引入 TransCASCADE, PVT_CASCADE，供本文件的install_acceptance.py逻辑调用。
 from lib.networks import TransCASCADE, PVT_CASCADE
 # 从 lib.vit_seg_configs 引入 get_r50_b16_config，供本文件的install_acceptance.py逻辑调用。
@@ -36,7 +36,7 @@ def check_versions():
     assert torchvision.__version__ == "0.12.0+cu113", torchvision.__version__
     # 断言 torch.version.cuda == "11.3", torch.version.cuda；不满足时立即报错，防止错误配置或张量继续传播。
     assert torch.version.cuda == "11.3", torch.version.cuda
-    for name, expected in {"numpy": "1.24.4", "scipy": "1.10.1", "MedPy": "0.5.1",
+    for name, expected in {"numpy": "1.24.4", "scipy": "1.10.1", "MedPy": "0.5.2",
                            "SimpleITK": "2.3.1", "mmcv-full": "1.6.2"}.items():
         # 设置actual（actual）：计算或取得 metadata.version(name)，供当前 check_versions 中的后续语句使用。
         actual = metadata.version(name)
@@ -64,6 +64,18 @@ def check_versions():
     assert hd95(mask, np.roll(mask, 1, axis=0)) > 0
     # 输出当前步骤的配置、指标或诊断信息，便于通过训练/测试日志追踪执行状态。
     print("MEDPY Dice/IoU/HD95/ASD PASS", flush=True)
+    # 使用表面点数量不同的三维掩膜复现旧版 MedPy ASSD 异常；同时检查距离聚合方式。
+    large_mask = np.zeros_like(mask)
+    large_mask[1:6, 1:6, 1:6] = 1
+    small_mask = mask
+    # 5×5×5 与 3×3×3 立方体分别有 98 和 26 个表面点（connectivity=1）。
+    expected_assd = (98 * asd(large_mask, small_mask) + 26 * asd(small_mask, large_mask)) / 124
+    actual_assd = assd(large_mask, small_mask)
+    assert np.isfinite(actual_assd) and actual_assd > 0
+    assert np.isclose(actual_assd, expected_assd), (actual_assd, expected_assd)
+    assert np.isclose(actual_assd, assd(small_mask, large_mask))
+    assert assd(mask, mask) == 0
+    print("MEDPY ASSD UNEQUAL SURFACES PASS:", actual_assd, flush=True)
     # 设置当前特征张量（x）：计算或取得 torch.from_numpy(np.ones((2, 2), dtype=np.float32))，供当前 check_versions 中的后续语句使用。
     x = torch.from_numpy(np.ones((2, 2), dtype=np.float32))
     # 断言 np.array_equal(x.numpy(), np.ones((2, 2), dtype=np.float32))；不满足时立即报错，防止错误配置或张量继续传播。

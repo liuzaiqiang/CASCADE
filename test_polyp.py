@@ -14,10 +14,10 @@ if __name__ == '__main__':
     parser = argparse.ArgumentParser()
     parser.add_argument('--testsize', type=int, default=352, help='testing size')
     parser.add_argument('--pth_path', type=str, required=True)
-    parser.add_argument('--dataset_name', default='ColonDB')
+    parser.add_argument('--dataset_name', default='all')
     parser.add_argument('--data_root', default=str(POLYP_ROOT))
     parser.add_argument('--output_dir', required=True)
-    parser.add_argument('--polyp_protocol', choices=['internal', 'paper'], default='internal')
+    parser.add_argument('--polyp_protocol', choices=['internal', 'paper'], default='paper')
     parser.add_argument('--paper_root', default=None)
     opt = parser.parse_args()
     from lib.experiment_paths import check_checkpoint
@@ -35,8 +35,10 @@ if __name__ == '__main__':
         if Path(opt.paper_root) != Path(config['paper_root']).resolve():
             raise ValueError('Paper root differs from the training protocol')
         names = list(PAPER_TEST_COUNTS) if opt.dataset_name == 'all' else [canonical_test_name(opt.dataset_name)]
-        if config.get('checkpoint_policy') == 'fixed_final_epoch' and Path(opt.pth_path).name != 'last.pth':
-            raise ValueError('Fixed-final protocol requires last.pth')
+        if config.get('checkpoint_policy') != 'author_test_soft_dice':
+            raise ValueError('Historical non-author checkpoint policy; retrain using the author protocol')
+        if Path(opt.pth_path).name != 'PolypPVT-CASCADE.pth':
+            raise ValueError('Author protocol final test requires the selected PolypPVT-CASCADE.pth')
     else:
         names = [opt.dataset_name]
     

@@ -7,8 +7,8 @@ def summarize_volume_metrics(case_metrics, num_classes):
         raise ValueError("Expected [cases, foreground classes, dice/hd95/iou/assd]")
     if np.isinf(values).any() or not np.isfinite(values[:, :, [0, 2]]).all():
         raise ValueError("Invalid full metrics")
-    # 已有CASCADE协议：空表面距离为NaN；先病例平均（跳过未定义距离），再器官平均。
-    # 某器官所有病例均无定义距离时整体距离仍为NaN，不将其改成0。
+    # 原作者空掩膜规则产生有限值；先病例平均，再器官平均。
+    # 保留NaN处理以兼容独立的历史指标输入。
     count = np.sum(np.isfinite(values), axis=0)
     per_class = np.divide(np.nansum(values, axis=0), count,
                           out=np.full(count.shape, np.nan, dtype=np.float64), where=count > 0)

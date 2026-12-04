@@ -62,7 +62,9 @@ case "$FAMILY" in
 # 任务专属参数通过数组追加，保证其真正传入对应argparse入口；测试必须提供指定权重，不能依据测试结果自动挑选候选权重。
     SYNAPSE_TOPK_ENABLED="${SYNAPSE_TOPK_ENABLED:-1}"
     SYNAPSE_TOPK_SIZE="${SYNAPSE_TOPK_SIZE:-${TOP_N:-6}}"
-    SYNAPSE_TOPK_DICE_THRESHOLD="${SYNAPSE_TOPK_DICE_THRESHOLD:-0.0}"
+    SYNAPSE_TOPK_DICE_THRESHOLD="${SYNAPSE_TOPK_DICE_THRESHOLD:-80}"
+
+
     [[ "$SYNAPSE_TOPK_ENABLED" =~ ^[01]$ ]] || { echo "Invalid Top-N enable switch" >&2; exit 2; }
     if [[ "$SYNAPSE_TOPK_ENABLED" == 1 ]]; then
       [[ "$SYNAPSE_TOPK_SIZE" =~ ^[1-9][0-9]*$ ]] || { echo "Invalid Top-N size" >&2; exit 2; }

@@ -103,4 +103,4 @@ STEP=07_manifests
 echo "[STEP] $STEP"
 python -m pip freeze > "$RUN_LOG_DIR/pip-freeze.txt"
 conda list --explicit > "$RUN_LOG_DIR/conda-explicit.txt"
-printf '[INSTALL SUCCESS] %s\nActivate: conda activate cascade\nCONDA_BASE=%s\nCONDA_ENV_PREFIX=%s\n' "$(date '+%F %T %Z')" "$CONDA_BASE" "$CONDA_PREFIX"
+printf '[INSTALL SUCCESS] %s\nActivate: conda activate %q\nCONDA_BASE=%s\nCONDA_ENV_PREFIX=%s\n' "$(date '+%F %T %Z')" "$CONDA_PREFIX" "$CONDA_BASE" "$CONDA_PREFIX"

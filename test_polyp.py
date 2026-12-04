@@ -19,7 +19,7 @@ if __name__ == '__main__':
     parser.add_argument('--output_dir', required=True)
     parser.add_argument('--polyp_protocol', choices=['internal', 'paper'], default='paper')
     parser.add_argument('--paper_root', default=None)
-    parser.add_argument('--allow_candidate_checkpoint', action='store_true', help='explicit diagnostic evaluation of a historical Top-N candidate; not the paper best')
+    parser.add_argument('--allow_candidate_checkpoint', action='store_true', help='explicit diagnostic evaluation of a retained Top-N candidate; not the paper best')
     opt = parser.parse_args()
     from lib.experiment_paths import check_checkpoint
     from pathlib import Path
@@ -41,7 +41,7 @@ if __name__ == '__main__':
         if Path(opt.pth_path).name != 'PolypPVT-CASCADE.pth':
             from utils.polyp_candidate_selection import is_archived_candidate
             if not opt.allow_candidate_checkpoint or not is_archived_candidate(opt.pth_path):
-                raise ValueError('Author final test requires PolypPVT-CASCADE.pth; archived Top-N diagnostic needs --allow_candidate_checkpoint')
+                raise ValueError('Author final test requires PolypPVT-CASCADE.pth; retained Top-N diagnostic needs --allow_candidate_checkpoint')
             print('DIAGNOSTIC_TOPN_CANDIDATE: not the author-selected global best', flush=True)
     else:
         names = [opt.dataset_name]

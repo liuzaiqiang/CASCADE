@@ -156,13 +156,15 @@ def train(train_loader, model, optimizer, epoch, test_path, model_name = 'PVT-CA
             logging.info('New best Dice epoch=%d val_dice=%.8f train_loss=%.8f', epoch, meandice, epoch_loss)
             best = max(best, meandice)
             atomic_checkpoint(lambda path: torch.save(model.state_dict(), path), os.path.join(save_path, model_name + '.pth'))
-            torch.save(model.state_dict(), save_path +str(epoch)+ '' + model_name + '-best.pth')
+            # Top-N开启时不再额外保存历史best副本，避免绕过榜单容量。
+            if polyp_topn is None:
+                torch.save(model.state_dict(), save_path +str(epoch)+ '' + model_name + '-best.pth')
         # Top-N仅额外记录训练轨迹；不影响原作者全局best及最终测试，不重复推理。
         if polyp_topn is not None:
             event = polyp_topn.observe(epoch, meandice, epoch_loss, dataset_metrics,
                                        lambda path: torch.save(model.state_dict(), path))
             if event is not None:
-                message = 'POLYP_TOPN_ENTER epoch={} dice={:.8f} rank={} checkpoint={} evicted_but_retained={}'.format(
+                message = 'POLYP_TOPN_ENTER epoch={} dice={:.8f} rank={} checkpoint={} evicted_deleted={}'.format(
                     epoch, meandice, event['rank_on_entry'], event['checkpoint'], event['evicted_checkpoints'])
                 print(message, flush=True)
                 logging.info(message)
@@ -272,7 +274,7 @@ if __name__ == '__main__':
     best = 0.0 if opt.polyp_protocol == 'paper' else -1.0
     polyp_topn = (PolypTopN(opt.train_save, opt.polyp_topk_size, opt.polyp_topk_dice_threshold, opt.selection_split)
                   if opt.polyp_topk_enabled else None)
-    print('POLYP_TOPN enabled={} N={} threshold_percent={} retain_evicted=True'.format(
+    print('POLYP_TOPN enabled={} N={} threshold_percent={} retain_evicted=False'.format(
           opt.polyp_topk_enabled, opt.polyp_topk_size, opt.polyp_topk_dice_threshold), flush=True)
 
     params = model.parameters()

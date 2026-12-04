@@ -1,4 +1,4 @@
-"""Polyp在线Top-N：复用Synapse的Dice排序，历史入榜权重永久保留。"""
+"""在线Top-N：Polyp删除淘汰权重，ACDC保留历史权重；两者保留历史指标。"""
 import json
 import math
 import os
@@ -34,6 +34,7 @@ class ArchivedTopN:
         if family not in ("polyp", "acdc"):
             raise ValueError("Unsupported archive family")
         self.family = family
+        self.retain_evicted = family == 'acdc'
         self.ranking_metric = ranking_metric
         self.root = Path(root)
         self.size = size
@@ -48,7 +49,7 @@ class ArchivedTopN:
         payload = {"size": self.size, "dice_threshold_percent": self.threshold,
                    "ranking_metric": self.ranking_metric,
                    "selection_split": self.selection_split,
-                   "retain_evicted_checkpoints": True, "entries": self.board}
+                   "retain_evicted_checkpoints": self.retain_evicted, "entries": self.board}
         tmp.write_text(json.dumps(payload, ensure_ascii=False, indent=2, allow_nan=False), encoding="utf-8")
         os.replace(str(tmp), str(path))
 
@@ -76,10 +77,16 @@ class ArchivedTopN:
         new_board, evicted = add_topk_entry(self.board, entry, self.size)
         atomic_checkpoint(save, self.root / name)
         event = dict(entry, rank_on_entry=new_board.index(entry) + 1,
-                     evicted_checkpoints=[item["checkpoint"] for item in evicted])
+                     evicted_checkpoints=[item["checkpoint"] for item in evicted],
+                     retain_evicted_checkpoints=self.retain_evicted)
         self.append(self.family + "_topk_history.jsonl", event)
         self.board = new_board
         self.write_manifest()
+        # 先成功保存新候选并发布榜单，再删除当前实验明确淘汰的旧候选。
+        # 不扫描目录、不删除全局best/last，不触碰其他实验。
+        if not self.retain_evicted:
+            for item in evicted:
+                (self.root / item["checkpoint"]).unlink()
         self.append(self.family + "_epoch_metrics.jsonl", dict(event, admitted=True))
         return event
 

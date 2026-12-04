@@ -9,7 +9,7 @@
 # 训练产物不写入公共预训练目录；项目根model_pth下按实际超参数创建新实验目录，避免覆盖历史权重。启动成功只表示提交进程，不表示训练完成。
 # set -euo pipefail：未处理命令失败、未定义变量或管道失败立即退出；exec替换当前包装Shell，所有附加参数按原样转交，不使用eval。
 set -euo pipefail
-# Top-N：1启用，0关闭；N为实时榜单容量；门槛为百分数(如85.0表示Dice>=0.85)。历史入榜pth不删除。
+# Top-N：1启用，0关闭；N为实时榜单容量；门槛为百分数(如85.0表示Dice>=0.85)。仅保留当前榜单pth，淘汰即删除；历史指标仍保留。
 export POLYP_TOPK_ENABLED="${POLYP_TOPK_ENABLED:-1}"
 export POLYP_TOPK_SIZE="${POLYP_TOPK_SIZE:-6}"
 export POLYP_TOPK_DICE_THRESHOLD="${POLYP_TOPK_DICE_THRESHOLD:-0.0}"

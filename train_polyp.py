@@ -70,9 +70,11 @@ def test(model, path, dataset):
 
 def train(train_loader, model, optimizer, epoch, test_path, model_name = 'PVT-CASCADE'):
     model.train()
-    global best
+    global best, best_loss
     size_rates = [0.75, 1, 1.25] 
     loss_record = AvgMeter()
+    epoch_loss_sum = 0.0
+    epoch_samples = 0
     for i, pack in enumerate(train_loader, start=1):
         for rate in size_rates:
             optimizer.zero_grad()
@@ -103,6 +105,8 @@ def train(train_loader, model, optimizer, epoch, test_path, model_name = 'PVT-CA
             loss.backward()
             clip_gradient(optimizer, opt.clip)
             optimizer.step()
+            epoch_loss_sum += loss.item() * images.shape[0]
+            epoch_samples += images.shape[0]
             # ---- recording loss ----
             if rate == 1:
                 loss_record.update(loss.data, opt.batchsize)
@@ -117,7 +121,12 @@ def train(train_loader, model, optimizer, epoch, test_path, model_name = 'PVT-CA
     save_path = (opt.train_save)
     if not os.path.exists(save_path):
         os.makedirs(save_path)
-    torch.save(model.state_dict(), save_path + '' + model_name + '-last.pth')
+    if not epoch_samples:
+        raise RuntimeError('No training samples processed')
+    epoch_loss = epoch_loss_sum / epoch_samples
+    logging.info('EPOCH_TRAIN epoch=%d mean_multiscale_loss=%.8f sample_updates=%d', epoch, epoch_loss, epoch_samples)
+    if opt.save_last and epoch == opt.epoch:
+        torch.save(model.state_dict(), os.path.join(save_path, 'last.pth'))
     # choose the best model
 
     global dict_plot
@@ -136,10 +145,11 @@ def train(train_loader, model, optimizer, epoch, test_path, model_name = 'PVT-CA
         dict_plot['test'].append(meandice)
         print('Validation dice score: {}'.format(meandice))
         logging.info('Validation dice score: {}'.format(meandice))
-        if meandice > best:
+        if (epoch_loss < best_loss if opt.selection_metric == 'loss' else meandice > best):
             print('##################### Dice score improved from {} to {}'.format(best, meandice))
             logging.info('##################### Dice score improved from {} to {}'.format(best, meandice))
-            best = meandice
+            best = max(best, meandice)
+            best_loss = min(best_loss, epoch_loss)
             torch.save(model.state_dict(), save_path + '' + model_name + '.pth')
             torch.save(model.state_dict(), save_path +str(epoch)+ '' + model_name + '-best.pth')
     
@@ -193,6 +203,8 @@ if __name__ == '__main__':
     parser.add_argument('--seed', type=int, default=2222)
     parser.add_argument('--num_workers', type=int, default=4)
     parser.add_argument('--pretrained_weight', default=None)
+    parser.add_argument('--selection_metric', choices=['dice', 'loss'], default='dice')
+    parser.add_argument('--save_last', type=int, choices=[0, 1], default=1)
     opt = parser.parse_args()
     # 直接Python启动也必须按实际dataset_name选择共享数据，而非固定ColonDB。
     opt.train_path = opt.train_path or str(POLYP_ROOT / opt.dataset_name / 'train')
@@ -226,6 +238,7 @@ if __name__ == '__main__':
     model.cuda()
     
     best = -1.0
+    best_loss = float('inf')
 
     params = model.parameters()
 

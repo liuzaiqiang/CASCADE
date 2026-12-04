@@ -108,8 +108,8 @@ def save_weights_atomic(model, path):
 def write_board(path, board, args):
     temporary = path.with_suffix(".json.tmp")
     payload = {"selection_split": args.selection_split, "monitor_split": "test_vol", "size": args.synapse_topk_size,
-               "dice_threshold_percent": args.synapse_topk_dice_threshold, "selection_metric": args.selection_metric,
-               "ranking_split": "train" if args.selection_metric == "loss" else "test_vol", "entries": board}
+               "dice_threshold_percent": args.synapse_topk_dice_threshold, "ranking_metric": "dice",
+               "ranking_split": "test_vol", "entries": board}
     temporary.write_text(json.dumps(json_safe(payload), ensure_ascii=False, indent=2, allow_nan=False), encoding="utf-8")
     os.replace(temporary, path)
 
@@ -150,7 +150,6 @@ def trainer_synapse(args, model, snapshot_path):
     max_iterations = args.max_epochs * len(trainloader)
     logging.info("{} iterations per epoch. {} max iterations ".format(len(trainloader), max_iterations))
     best_performance = -1.0
-    best_loss = float('inf')
     candidates = []
     run_dir = Path(snapshot_path)
     full_count = 0
@@ -234,11 +233,11 @@ def trainer_synapse(args, model, snapshot_path):
         append_csv(run_dir / "synapse_epoch_dice.csv", {"epoch": epoch, "mean_dice": performance, "mean_train_loss": epoch_loss, "seconds": elapsed})
         # 与EMCAD参考一致：关闭Top-N仅严格刷新best；开启时仅保留榜单候选，不额外保存best/周期权重。
         if not args.synapse_topk_enabled:
-            if (epoch_loss < best_loss if args.selection_metric == 'loss' else performance > best_performance):
+            if performance > best_performance:
                 save_weights_atomic(model, run_dir / "best.pth")
-                logging.info("Saved best.pth epoch=%d metric=%s dice=%.6f train_loss=%.8f", epoch, args.selection_metric, performance, epoch_loss)
+                logging.info("Saved best.pth epoch=%d dice=%.6f train_loss=%.8f", epoch, performance, epoch_loss)
         elif should_enter_topk(performance, candidates, args.synapse_topk_size,
-                               args.synapse_topk_dice_threshold, args.selection_metric, epoch_loss):
+                               args.synapse_topk_dice_threshold):
             begin = time.monotonic()
             metrics = evaluate_full_metrics(args, model, epoch)
             elapsed_full = time.monotonic() - begin
@@ -247,7 +246,7 @@ def trainer_synapse(args, model, snapshot_path):
             if not np.isclose(performance, metrics["mean_dice"], rtol=0, atol=1e-7):
                 raise RuntimeError("Dice-only and full evaluation disagree; refusing candidate")
             filename = candidate_checkpoint_name(epoch, metrics["mean_dice"], metrics["mean_hd95"])
-            row = {"epoch": epoch, "rank_dice": performance, "rank_loss": epoch_loss, "selection_metric": args.selection_metric, **metrics,
+            row = {"epoch": epoch, "rank_dice": performance, "mean_train_loss": epoch_loss, **metrics,
                    "selection_split": args.selection_split, "monitor_split": "test_vol", "volume_path": str(args.volume_path),
                    "list_dir": str(args.list_dir), "checkpoint": filename,
                    "full_seconds": elapsed_full}
@@ -255,9 +254,9 @@ def trainer_synapse(args, model, snapshot_path):
             with (run_dir / "synapse_topk_history.jsonl").open("a", encoding="utf-8") as stream:
                 stream.write(json.dumps(json_safe(row), ensure_ascii=False, allow_nan=False) + "\n")
             append_csv(run_dir / "synapse_topk_history.csv",
-                       {key: row[key] for key in ("epoch", "rank_dice", "rank_loss", "selection_metric", "mean_dice", "mean_hd95",
+                       {key: row[key] for key in ("epoch", "rank_dice", "mean_train_loss", "mean_dice", "mean_hd95",
                                                    "mean_iou", "mean_asd", "cases", "checkpoint", "full_seconds")})
-            candidates, evicted = add_topk_entry(candidates, row, args.synapse_topk_size, args.selection_metric)
+            candidates, evicted = add_topk_entry(candidates, row, args.synapse_topk_size)
             write_board(run_dir / "synapse_topk_manifest.json", candidates, args)
             for removed in evicted:
                 # 只删除本次运行内被动态榜单淘汰的候选文件，历史CSV/JSONL仍保留。
@@ -265,7 +264,6 @@ def trainer_synapse(args, model, snapshot_path):
                 logging.info("Evicted Top-N checkpoint %s", removed["checkpoint"])
             logging.info("Saved Top-N checkpoint %s board_size=%d", filename, len(candidates))
         best_performance = max(best_performance, performance)
-        best_loss = min(best_loss, epoch_loss)
         if epoch == max_epoch and args.save_last:
             save_weights_atomic(model, run_dir / 'last.pth')
             logging.info('Saved final last.pth epoch=%d', epoch)

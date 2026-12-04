@@ -84,7 +84,7 @@ class SeedQueueTests(unittest.TestCase):
         self.env = dict(os.environ, CONDA_BASE='', CONDA_ENV_PREFIX='',
                         PYTHON_BIN=str(mock), MOCK_TRACE=str(self.trace),
                         CUDA_DEVICE=str(100000 + os.getpid()), QUEUE_MODE='train', SYNAPSE_TOPK_ENABLED='1', SYNAPSE_TOPK_SIZE='4',
-                        SYNAPSE_TOPK_DICE_THRESHOLD='0', DATASET_NAME='ColonDB',
+                        SYNAPSE_TOPK_DICE_THRESHOLD='0', POLYP_PROTOCOL='internal', DATASET_NAME='ColonDB',
                         CONTINUE_ON_ERROR='0', SMOKE_TEST='0', CASCADE_QUEUE_WAIT='0')
         for key in ('MOCK_FAIL_SEED', 'MOCK_SLEEP', 'MOCK_PREFLIGHT_RC', 'CASCADE_QUEUE_ID', 'MOCK_FAIL_PHASE', 'CHECKPOINT_MAP', 'CASCADE_QUEUE_LOG_RECEIPT', 'CASCADE_QUEUE_ITEM', 'CASCADE_QUEUE_ITEM_STAMP'):
             self.env.pop(key, None)

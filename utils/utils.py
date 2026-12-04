@@ -137,11 +137,10 @@ def calculate_metric_percase(pred, gt):
         asd = metric.binary.assd(pred, gt)
         return dice, hd95, jaccard, asd
     elif pred.sum() > 0 and gt.sum()==0:
-        return 0, float('nan'), 0, float('nan')
-    elif pred.sum() == 0 and gt.sum() == 0:
-        return 1, float('nan'), 1, float('nan')
+        # 原作者复现口径：假阳性空GT计为Dice=1、距离=0；并非推荐临床评价定义。
+        return 1, 0, 1, 0
     else:
-        return 0, float('nan'), 0, float('nan')
+        return 0, 0, 0, 0
 
 def calculate_dice_percase(pred, gt):
     pred[pred > 0] = 1
@@ -150,8 +149,6 @@ def calculate_dice_percase(pred, gt):
         dice = metric.binary.dc(pred, gt)
         return dice
     elif pred.sum() > 0 and gt.sum()==0:
-        return 0
-    elif pred.sum() == 0 and gt.sum() == 0:
         return 1
     else:
         return 0

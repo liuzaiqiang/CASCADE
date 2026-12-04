@@ -119,6 +119,46 @@ class TopNTests(unittest.TestCase):
             with read_only_evaluation(model):
                 model[1].running_mean.add_(1)
 
+    def test_transcascade_embedding_keeps_pretrained_parameters(self):
+        """CPU regression: forward must preserve pretrained tensors and optimizer references."""
+        from types import SimpleNamespace
+        from lib.cnn_vit_backbone import Embeddings
+        config = SimpleNamespace(patches={"size": (4, 4)}, hidden_size=8,
+                                 transformer={"dropout_rate": 0.0})
+        model = Embeddings(config, img_size=16)
+        # 模拟预训练加载：写入非零位置编码及投影卷积参数。
+        with torch.no_grad():
+            model.position_embeddings.fill_(0.25)
+            model.patch_embeddings.weight.fill_(0.1)
+            model.patch_embeddings.bias.fill_(0.2)
+        params = dict(model.named_parameters())
+        optimizer = torch.optim.AdamW(model.parameters(), lr=0.01)
+        before = {name: p.detach().clone() for name, p in params.items()}
+        x = torch.ones(2, 3, 16, 16)
+        # 连续两次前向必须保留参数身份和值，且输出一致。
+        y1, _ = model(x, 16)
+        y2, _ = model(x, 16)
+        self.assertTrue(torch.equal(y1, y2))
+        for name, p in model.named_parameters():
+            self.assertIs(p, params[name])
+            self.assertTrue(torch.equal(p, before[name]))
+        # 验证真实优化器能够更新这两个参数，而不是更新已被替换的旧引用。
+        y2.square().mean().backward()
+        for name in ("position_embeddings", "patch_embeddings.weight", "patch_embeddings.bias"):
+            self.assertIsNotNone(params[name].grad)
+            self.assertGreater(params[name].grad.abs().sum().item(), 0)
+        optimizer.step()
+        for name in ("position_embeddings", "patch_embeddings.weight", "patch_embeddings.bias"):
+            self.assertFalse(torch.equal(params[name], before[name]))
+        # 复现训练后进入评估的实际场景：评估必须保持参数与梯度不变。
+        with read_only_evaluation(model):
+            a, _ = model(x, 16)
+            b, _ = model(x, 16)
+            self.assertTrue(torch.equal(a, b))
+        self.assertTrue(model.training)
+        for name, p in model.named_parameters():
+            self.assertIs(p, params[name])
+
     # 定义 test_metric_aggregation 函数；形参决定调用者传入的数据、配置及可选行为，函数体负责完成该步骤。
     def test_metric_aggregation(self):
         # 设置values（values）：计算或取得 np.array([[[.8, 10, .7, 2], [1, np.nan, 1, np.nan]],，供当前 test_metric_aggregation 中的后续语句使用。

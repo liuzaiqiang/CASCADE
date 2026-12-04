@@ -95,7 +95,13 @@ case "$FAMILY" in
 # 模型变体区分PVT编码器与CNN-ViT混合编码器；对应权重结构不同，不可混用。默认值参照原作者入口及本次PVT对比目标。
   VARIANT=PVT-CASCADE
 # DATASET_NAME指定共享target目录下的具体息肉数据集；ColonDB、Kvasir与ClinicDB不能在未核实划分时混用或将内部训练当作外部泛化。
-  DATASET_NAME="${DATASET_NAME:-ColonDB}"
+  POLYP_PROTOCOL="${POLYP_PROTOCOL:-internal}"
+  [[ "$POLYP_PROTOCOL" == internal || "$POLYP_PROTOCOL" == paper ]] || { echo "Invalid POLYP_PROTOCOL" >&2; exit 2; }
+  if [[ "$POLYP_PROTOCOL" == paper ]]; then
+    if [[ "$MODE" == train ]]; then DATASET_NAME=Kvasir_ClinicDB; else DATASET_NAME="${DATASET_NAME:-all}"; fi
+  else
+    DATASET_NAME="${DATASET_NAME:-ColonDB}"
+  fi
   [[ "$DATASET_NAME" =~ ^[A-Za-z0-9_-]+$ ]]
 # IMG_SIZE定义网络输入高宽；BATCH_SIZE定义一次数据加载的样本数量；MAX_EPOCHS决定完整训练轮数；BASE_LR决定优化器初始学习率。修改任一值会改变实验配置，尤其Polyp每个batch含三尺度更新，显存和更新次数不能只按名义batch推断。
   IMG_SIZE="${IMG_SIZE:-352}"; BATCH_SIZE="${BATCH_SIZE:-16}"; MAX_EPOCHS="${MAX_EPOCHS:-100}"; BASE_LR="${BASE_LR:-0.0001}"
@@ -107,12 +113,19 @@ case "$FAMILY" in
     ENTRY=train_polyp.py
     COMMON=(--dataset_name "$DATASET_NAME" --img_size "$IMG_SIZE" --batchsize "$BATCH_SIZE" --epoch "$MAX_EPOCHS" --lr "$BASE_LR" --seed "$SEED" --num_workers "$NUM_WORKERS")
 # 任务专属参数通过数组追加，保证其真正传入对应argparse入口；测试必须提供指定权重，不能依据测试结果自动挑选候选权重。
-    ARGS=(--train_path "$POLYP_ROOT/$DATASET_NAME/train" --val_path "$POLYP_ROOT/$DATASET_NAME/val")
+    if [[ "$POLYP_PROTOCOL" == paper ]]; then
+      ARGS=(--polyp_protocol paper --paper_root "${PAPER_POLYP_ROOT:-$DATA_ROOT/polyp}")
+      if [[ -n "${PAPER_TRAIN_PATH:-}" ]]; then ARGS+=(--train_path "$PAPER_TRAIN_PATH"); fi
+      if [[ -n "${PAPER_VAL_PATH:-}" ]]; then ARGS+=(--val_path "$PAPER_VAL_PATH"); fi
+    else
+      ARGS=(--train_path "$POLYP_ROOT/$DATASET_NAME/train" --val_path "$POLYP_ROOT/$DATASET_NAME/val")
+    fi
   else
     ENTRY=test_polyp.py
     COMMON=(--dataset_name "$DATASET_NAME" --testsize "$IMG_SIZE" --data_root "$POLYP_ROOT")
 # 任务专属参数通过数组追加，保证其真正传入对应argparse入口；测试必须提供指定权重，不能依据测试结果自动挑选候选权重。
-    ARGS=(--pth_path "${CHECKPOINT:?explicit checkpoint required}" --output_dir "${OUTPUT_DIR:-$PROJECT_DIR/predictions/$(date +%Y%m%d%H%M%S%N)}")
+    ARGS=(--pth_path "${CHECKPOINT:?explicit checkpoint required}" --output_dir "${OUTPUT_DIR:-$PROJECT_DIR/predictions/$(date +%Y%m%d%H%M%S%N)}" --polyp_protocol "$POLYP_PROTOCOL")
+    if [[ "$POLYP_PROTOCOL" == paper && -n "${PAPER_POLYP_ROOT:-}" ]]; then ARGS+=(--paper_root "$PAPER_POLYP_ROOT"); fi
   fi
   ;;
  *) echo "Unsupported family: $FAMILY" >&2; exit 2;;

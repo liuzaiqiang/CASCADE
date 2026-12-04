@@ -31,3 +31,7 @@
 
 ## 2026-12-04 Dice-only与论文全部七数据集
 移除三个任务的Loss权重排名开关、参数和代码，保留Loss训练及epoch日志、Synapse Dice Top-N及两位小数文件名、SAVE_LAST。新增lib/polyp_protocol.py和paper训练/测试选项，保留internal模式；原作者联合训练布局、五个测试集同一权重、数量/配对/精确图像哈希预检、逐样本及汇总CSV、队列自动恢复协议；不按测试指标筛选模型，不修改网络结构。完整真实GPU验收尚未进行。
+
+
+## 2026-12-04 作者协议恢复
+paper默认恢复完整联合训练、五测试集逐图Soft Dice加权选best，最终测试同一Best；不再默认固定末轮或拆分独立val。internal仅显式非论文对照。Synapse/ACDC默认TransCASCADE；ACDC恢复0.8初始Dice门槛，Synapse非Top-N恢复>=。保留上四级共享路径、Top-N、SAVE_LAST、日志队列；未改网络模块。测试参与选权重明确记录，不称独立盲测。未真实GPU验收。

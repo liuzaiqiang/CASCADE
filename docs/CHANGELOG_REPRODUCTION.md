@@ -35,3 +35,7 @@
 
 ## 2026-12-04 作者协议恢复
 paper默认恢复完整联合训练、五测试集逐图Soft Dice加权选best，最终测试同一Best；不再默认固定末轮或拆分独立val。internal仅显式非论文对照。Synapse/ACDC默认TransCASCADE；ACDC恢复0.8初始Dice门槛，Synapse非Top-N恢复>=。保留上四级共享路径、Top-N、SAVE_LAST、日志队列；未改网络模块。测试参与选权重明确记录，不称独立盲测。未真实GPU验收。
+
+
+## CASCADE 专用息肉内部划分目录
+Python 与 Shell 的默认内部划分根统一改为 `data/polyp/cascade_polyp_target`，与其他模型隔离；训练、测试通过统一根解析，队列继续恢复实际训练配置。作者 paper 协议的 TrainDataset/TestDataset 不变，保留显式路径覆盖。不修改网络结构、数据划分内容或评价逻辑。

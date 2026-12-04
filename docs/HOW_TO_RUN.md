@@ -109,11 +109,9 @@ cat model_pth/<实际实验目录>/file_loads.jsonl
 ## 2026-12-04 更新：权重筛选与末轮权重
 以下新增规则覆盖本文前面的旧Top-N、空掩膜和安装说明；仅CASCADE分支，不改变EMCAD。
 
-- `SELECTION_METRIC=dice`（默认）按评价集Dice最大化；`loss` 按训练epoch样本加权平均Loss最小化（不是最后一个batch，也不是测试Loss）。Polyp平均包含三个尺度的优化步骤。独立验证集仍每轮评价。Synapse每轮仍在12例仅计算Dice，入榜候选才重新运行完整指标。Loss模式忽略测试Dice门槛，避免测试数据筛选候选；若Loss持续严格下降，可能每轮都触发完整评价，这是实时Top-N定义的必然代价。
 - `SAVE_LAST=1` 默认保存最终轮次的 `last.pth`，0禁用；它是额外独立权重，不计入Top-N数量。原作者三类入口都保存最终轮次（Polyp原本每轮覆盖last）；当前按用户要求规范文件名。Top-N开启保留最多N个候选，另可有last；关闭仅保存best及可选last。ACDC/Polyp没有Top-N。
-- 文件名固定两位小数，例如 `epoch_210_dice_84.23_hd95_18.45.pth`，实际排序使用未舍入浮点数据，manifest记录rank_loss、rank_dice、selection_metric与实际选择划分。
+- 文件名固定两位小数，例如 `epoch_210_dice_84.23_hd95_18.45.pth`，实际排序使用未舍入浮点数据，manifest记录rank_dice、mean_train_loss（仅日志）与实际选择划分。
 - 恢复作者utils/utils.py的空GT特殊口径：预测非空且GT空为Dice=1、HD95=0；预测为空（含两者皆空）为Dice=0、HD95=0。与通用医学评价定义不同，不可将此口径与其他模型的标准定义直接混合比较。历史结果不重算。
-- Dice模式的12例是用于模型选择的评价集，不能称为独立无偏测试。Loss模式只由训练Loss排名；仍不得观察测试结果后调整配置。
 
 ```bash
 # 安装独立环境：自动识别Conda base，也可显式设置两个路径
@@ -124,9 +122,32 @@ SMOKE_TEST=1 MAX_TRAIN_BATCHES=2 MAX_VALID_CASES=1 BATCH_SIZE=2 bash sh/start_tr
 # 用冒烟权重测试严格加载和导出；输出隔离，不能作为论文指标
 SMOKE_TEST=1 MAX_TEST_CASES=1 SAVE_PNG=1 CHECKPOINT=/actual/smoke/run/last.pth bash sh/start_test_synapse.sh
 # 待真实验收后使用以下正式入口
-MODEL_VARIANT=PVT-CASCADE SELECTION_METRIC=dice SYNAPSE_TOPK_SIZE=5 SYNAPSE_TOPK_DICE_THRESHOLD=80 SAVE_LAST=0 bash sh/start_train_synapse.sh
-MODEL_VARIANT=TransCASCADE SELECTION_METRIC=loss SYNAPSE_TOPK_SIZE=5 SAVE_LAST=1 bash sh/start_train_synapse.sh
-SELECTION_METRIC=loss SAVE_LAST=1 bash sh/start_train_acdc.sh
-DATASET_NAME=ColonDB SELECTION_METRIC=dice SAVE_LAST=1 bash sh/start_train_polyp.sh
-SELECTION_METRIC=loss SYNAPSE_TOPK_SIZE=5 bash sh/run_seed_queue.sh synapse 2222 2222 2222
 ```
+
+
+## 当前生效：仅Dice筛选与论文7数据集支持
+已经删除此前Loss筛选开关、Python参数和榜单排名逻辑。训练Loss计算、反向传播和日志保留。Synapse仅Dice Top-N，ACDC及内部Polyp仅验证Dice best。SAVE_LAST独立保留。
+
+```bash
+# 单数据集内部实验（原有EMCAD风格，需实际存在相同独立划分）
+DATASET_NAME=ColonDB bash sh/start_train_polyp.sh
+DATASET_NAME=ColonDB CHECKPOINT=/actual/run/PolypPVT-CASCADE.pth bash sh/start_test_polyp.sh
+# 两种多器官模型按作者超参数运行；先做GPU真实数据验收
+MODEL_VARIANT=PVT-CASCADE SYNAPSE_TOPK_SIZE=5 bash sh/start_train_synapse.sh
+MODEL_VARIANT=TransCASCADE SYNAPSE_TOPK_SIZE=5 bash sh/start_train_synapse.sh
+MODEL_VARIANT=PVT-CASCADE bash sh/start_train_acdc.sh
+MODEL_VARIANT=TransCASCADE bash sh/start_train_acdc.sh
+# 论文息肉联合训练，预先固定第100轮权重，不用任何测试集选best
+POLYP_PROTOCOL=paper SAVE_LAST=1 bash sh/start_train_polyp.sh
+# 统一权重测试全部5个数据集
+POLYP_PROTOCOL=paper CHECKPOINT=/actual/run/last.pth bash sh/start_test_polyp.sh
+# 单独测试某个论文数据集；可用Kvasir、ClinicDB、ColonDB、EndoScene、ETIS
+POLYP_PROTOCOL=paper DATASET_NAME=ETIS CHECKPOINT=/actual/run/last.pth bash sh/start_test_polyp.sh
+# 可选：从原1448张训练池预先划出独立验证集，按验证Dice筛选，不等同于完整训练池设置
+POLYP_PROTOCOL=paper PAPER_TRAIN_PATH=/actual/train PAPER_VAL_PATH=/actual/val bash sh/start_train_polyp.sh
+# 此时测试使用PolypPVT-CASCADE.pth
+# 5次独立运行，训练后自动逐次用预定权重测试全部5个benchmark
+POLYP_PROTOCOL=paper QUEUE_MODE=train-test bash sh/run_seed_queue.sh polyp 2222 3407 5678 1234 2026
+```
+
+默认共享目录：项目根上四级data/polyp/TrainDataset/{images,masks}，TestDataset/{Kvasir,CVC-ClinicDB,CVC-ColonDB,CVC-300,ETIS-LaribPolypDB}/{images,masks}。可用PAPER_POLYP_ROOT显式覆盖。原作者README提供预处理包：https://drive.google.com/file/d/1pFxb9NbM8mj_rlSawTlcXG1OdVGAbRQC/view 。不使用内部target目录替代官方划分。论文训练池1448张，测试总计800张（100/64/380/60/196）；论文文字中的900和548顺序与数据总量不一致，以原始文件清单为准。代码检查数量、配对和精确图像SHA256重叠，无法保证视频级去重或证明官方文件身份。原作者训练代码实际用五个测试集软Dice选择best；为避免测试选择偏差，本分支paper模式默认固定末轮，提供独立val时按Dice选择best，不能宣称完全等同作者选择策略。原作者训练/测试的四头损失与输出聚合、352输入、16 batch、100 epoch、1e-4 AdamW、多尺度及测试阈值不变。测试输出逐样本CSV及五数据集summary.csv。作者表3为PVT-CASCADE五次平均，不报告TransCASCADE息肉指标。尚未在真实GPU数据执行，不承诺达到论文数值。

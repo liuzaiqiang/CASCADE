@@ -125,7 +125,7 @@ iter_num = 0
 Loss = []
 Test_Accuracy = []
 
-Best_dcs = -1.0
+Best_dcs = 0.8
 
 logging.basicConfig(filename=snapshot_path + "/log.txt", level=logging.INFO,
                         format='[%(asctime)s.%(msecs)03d] %(message)s', datefmt='%H:%M:%S')

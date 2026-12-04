@@ -50,7 +50,7 @@ bash sh/install_cascade.sh
 # 按启动输出的日志路径查看，出现 INSTALL SUCCESS 且 exit_code=0 后再激活
 conda activate cascade
 ```
-默认后台安装，保留独立安装日志、PID、最终退出码、pip-freeze与conda-explicit。原作者明确要求Python 3.8、PyTorch 1.11.0、torchvision 0.12.0，requirements指定cu113。其他版本为兼容性选型：NumPy 1.24.4、SciPy 1.10.1、MedPy 0.5.1、SimpleITK 2.3.1由conda-forge共同求解，随后安装原版CUDA wheel和固定pip依赖。默认不修改已有环境，仅验收；仅CASCADE_REPAIR=1且有安装器标记时允许修复，不修改base或EMCAD。可用CONDA_BASE、CONDA_CHANNEL、PIP_INDEX、TORCH_INDEX、MMCV_WHEELS覆盖下载配置。Python 3.8已经停止官方维护，本环境仅供历史模型复现。
+默认后台安装，保留独立安装日志、PID、最终退出码、pip-freeze与conda-explicit。原作者明确要求Python 3.8、PyTorch 1.11.0、torchvision 0.12.0，requirements指定cu113。其他版本为兼容性选型：NumPy 1.24.4、SciPy 1.10.1、MedPy 0.5.2、SimpleITK 2.3.1由conda-forge共同求解，随后安装原版CUDA wheel和固定pip依赖。默认不修改已有环境，仅验收；仅CASCADE_REPAIR=1且有安装器标记时允许修复，不修改base或EMCAD。可用CONDA_BASE、CONDA_CHANNEL、PIP_INDEX、TORCH_INDEX、MMCV_WHEELS覆盖下载配置。Python 3.8已经停止官方维护，本环境仅供历史模型复现。
 
 ## Synapse在线Top-N与只读评价
 参考EMCAD 49ad12e 的trainer.py、utils/synapse_candidate_selection.py。仅Synapse启用，ACDC、Polyp各自使用独立Top-N榜单。每轮训练后完整12例Dice，符合门槛且能入榜才重新完整12例计算Dice/HD95/IoU/ASSD。排序只看基础Dice，平分不挤掉已满榜单的旧候选。默认开启、N=6、阈值0%（不套用EMCAD的84.10%）。开启时仅保存Top-N文件；关闭时仅严格刷新best.pth，不再额外保存周期权重，与参考模式一致。历史CSV/JSONL保留已淘汰候选；manifest是当前榜单。HD95以网格单位记录，空表面未定义距离为nan，JSON为null，不伪造0。冒烟模式关闭Top-N。所有评价通过eval/no_grad与参数版本、梯度、buffer检查；未使用optimizer、未反向、未重载权重。评价集参与选权重，不是独立盲测。
@@ -167,8 +167,8 @@ Polyp作者预处理包：https://drive.google.com/file/d/1pFxb9NbM8mj_rlSawTlcX
 
 ## CASCADE共享环境一键安装与验收
 - `bash sh/install_cascade.sh` 默认后台；`bash sh/install_cascade.sh --foreground` 前台同步并保存日志。默认选物理GPU 0，`INSTALL_GPU=1` 可选另一张卡。空闲GPU上执行。
-- 固定Python 3.8.20、torch 1.11.0+cu113、torchvision 0.12.0+cu113；MedPy 0.5.1使用conda-forge预编译包，与NumPy 1.24.4/SciPy 1.10.1/SimpleITK 2.3.1共同求解。mmcv-full 1.6.2仅使用匹配的二进制wheel。禁止将CASCADE依赖安装到base。
-- 安装器成功标志要求pip check、语法检查、CPU Top-N单元测试、实际MedPy指标/NumPy桥接、两种模型Synapse/ACDC与PVT息肉的合成GPU前向/反向/AdamW更新/评估全部通过。不读取真实数据或预训练权重，不等同真实训练验收。
+- 固定Python 3.8.20、torch 1.11.0+cu113、torchvision 0.12.0+cu113；MedPy 0.5.2使用conda-forge预编译包，与NumPy 1.24.4/SciPy 1.10.1/SimpleITK 2.3.1共同求解。mmcv-full 1.6.2仅使用匹配的二进制wheel。禁止将CASCADE依赖安装到base。
+- 安装器成功标志要求pip check、语法检查、CPU Top-N单元测试、实际MedPy指标（含不同表面点数量的ASSD回归测试）/NumPy桥接、两种模型Synapse/ACDC与PVT息肉的合成GPU前向/反向/AdamW更新/评估全部通过。不读取真实数据或预训练权重，不等同真实训练验收。
 - 已有环境默认只验收，不静默覆盖。新安装成功创建Conda环境后写管理标记；如后续依赖安装失败，可 `CASCADE_REPAIR=1 bash sh/install_cascade.sh` 修复该受管环境，其他环境请选择新prefix。不会自动删除已有环境。默认conda-forge；网络、驱动、存储、显存或解析失败均保留日志和非零退出码。
 
 ## 国内镜像优先安装

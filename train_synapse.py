@@ -92,8 +92,9 @@ if __name__ == "__main__":
     from lib.synapse_splits import check_splits
     print('Patient splits:', check_splits(args.list_dir, args.root_path, args.volume_path))
     # 原作者协议：18个病例训练，12个test_vol病例逐轮评价并选best；不另拆验证集。
-    args.selection_split = 'test_vol'
-    args.selection_protocol = 'author_18_train_12_test_reused_for_selection'
+    args.selection_split = 'train' if args.selection_metric == 'loss' else 'test_vol'
+    args.monitor_split = 'test_vol'
+    args.selection_protocol = ('train_loss_selection_test_vol_monitor' if args.selection_metric == 'loss' else 'author_18_train_12_test_reused_for_selection')
     args.is_pretrain = True
     args.exp = args.model_variant + '_' + dataset_name + str(args.img_size)
     from lib.experiment_paths import reserve, record

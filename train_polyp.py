@@ -33,7 +33,7 @@ def structure_loss(pred, mask):
 @torch.no_grad()
 def test(model, path, dataset):
 
-    data_path = path
+    data_path = os.path.join(path, dataset) if opt.polyp_protocol == 'paper' else path
     image_root = '{}/images/'.format(data_path)
     gt_root = '{}/masks/'.format(data_path)
     model.eval()
@@ -127,17 +127,16 @@ def train(train_loader, model, optimizer, epoch, test_path, model_name = 'PVT-CA
     logging.info('EPOCH_TRAIN epoch=%d mean_multiscale_loss=%.8f sample_updates=%d', epoch, epoch_loss, epoch_samples)
     if opt.save_last and epoch == opt.epoch:
         torch.save(model.state_dict(), os.path.join(save_path, 'last.pth'))
-    # 论文训练池完整使用且没有独立val时，预先指定末轮权重，不能使用测试集筛选。
-    if test_path is None:
-        return
-    # choose the best model
+    # 严格复现作者：paper用五个测试集的逐图Soft Dice选best；不是独立盲测。
+    # internal为显式非论文对照协议，仅使用独立val。
 
     global dict_plot
    
     if (epoch + 1) % 1 == 0:
         total_dice = 0
         total_images = 0
-        for dataset in ['validation']:
+        datasets = ['CVC-300', 'CVC-ClinicDB', 'Kvasir', 'CVC-ColonDB', 'ETIS-LaribPolypDB'] if opt.polyp_protocol == 'paper' else ['validation']
+        for dataset in datasets:
             dataset_dice, n_images = test(model, test_path, dataset)
             total_dice += (n_images*dataset_dice)
             total_images += n_images
@@ -146,8 +145,8 @@ def train(train_loader, model, optimizer, epoch, test_path, model_name = 'PVT-CA
             dict_plot[dataset].append(dataset_dice)
         meandice = total_dice/total_images
         dict_plot['test'].append(meandice)
-        print('Validation dice score: {}'.format(meandice))
-        logging.info('Validation dice score: {}'.format(meandice))
+        print('Selection mean soft Dice ({}): {}'.format(opt.selection_split, meandice))
+        logging.info('Selection mean soft Dice (%s): %s', opt.selection_split, meandice)
         if meandice > best:
             logging.info('New best Dice epoch=%d val_dice=%.8f train_loss=%.8f', epoch, meandice, epoch_loss)
             best = max(best, meandice)
@@ -155,7 +154,7 @@ def train(train_loader, model, optimizer, epoch, test_path, model_name = 'PVT-CA
             torch.save(model.state_dict(), save_path +str(epoch)+ '' + model_name + '-best.pth')
     
 if __name__ == '__main__':
-    dict_plot = {'validation': [], 'test': []}
+    dict_plot = {name: [] for name in ['validation', 'test', 'CVC-300', 'CVC-ClinicDB', 'Kvasir', 'CVC-ColonDB', 'ETIS-LaribPolypDB']}
     name = ['CVC-300', 'CVC-ClinicDB', 'Kvasir', 'CVC-ColonDB', 'ETIS-LaribPolypDB', 'test']
     ##################model_name#############################
     model_name = 'PolypPVT-CASCADE'
@@ -205,7 +204,7 @@ if __name__ == '__main__':
     parser.add_argument('--num_workers', type=int, default=4)
     parser.add_argument('--pretrained_weight', default=None)
     parser.add_argument('--save_last', type=int, choices=[0, 1], default=1)
-    parser.add_argument('--polyp_protocol', choices=['internal', 'paper'], default='internal')
+    parser.add_argument('--polyp_protocol', choices=['internal', 'paper'], default='paper')
     parser.add_argument('--paper_root', default=None, help='Author polyp root containing TrainDataset and TestDataset')
     opt = parser.parse_args()
     from pathlib import Path
@@ -217,13 +216,13 @@ if __name__ == '__main__':
         opt.paper_root = str(Path(opt.paper_root or DATA_ROOT / 'polyp').expanduser().resolve())
         opt.train_path = str(Path(opt.train_path or Path(opt.paper_root) / 'TrainDataset').expanduser().resolve())
         if opt.val_path:
-            opt.val_path = str(Path(opt.val_path).expanduser().resolve())
-            check_polyp_splits(opt.train_path, opt.val_path)
-        elif not opt.save_last:
-            raise ValueError('Paper protocol without independent validation requires --save_last 1')
-        opt.paper_counts = inspect_paper_protocol(opt.train_path, Path(opt.paper_root) / 'TestDataset', opt.val_path)
-        opt.checkpoint_policy = 'validation_dice' if opt.val_path else 'fixed_final_epoch'
+            raise ValueError('Paper protocol uses the full official training pool and five TestDataset benchmarks for best selection; use explicit internal mode for independent validation')
+        opt.test_path = str(Path(opt.paper_root) / 'TestDataset')
+        opt.paper_counts = inspect_paper_protocol(opt.train_path, opt.test_path)
+        opt.checkpoint_policy = 'author_test_soft_dice'
+        opt.selection_split = 'TestDataset'
         print('PAPER_PROTOCOL:', opt.paper_counts, 'CHECKPOINT_POLICY:', opt.checkpoint_policy, flush=True)
+        print('WARNING: Author protocol reuses test labels for checkpoint selection; results are not independent blind-test estimates.', flush=True)
     else:
         opt.train_path = opt.train_path or str(POLYP_ROOT / opt.dataset_name / 'train')
         opt.val_path = opt.val_path or str(POLYP_ROOT / opt.dataset_name / 'val')
@@ -231,6 +230,8 @@ if __name__ == '__main__':
             raise ValueError('Require an independent validation directory')
         check_polyp_splits(opt.train_path, opt.val_path)
         opt.checkpoint_policy = 'validation_dice'
+        opt.selection_split = 'val'
+        opt.test_path = opt.val_path
     import random
     random.seed(opt.seed)
     np.random.seed(opt.seed)
@@ -250,7 +251,7 @@ if __name__ == '__main__':
     model = PVT_CASCADE(pretrained_path=opt.pretrained_weight)
     model.cuda()
     
-    best = -1.0
+    best = 0.0 if opt.polyp_protocol == 'paper' else -1.0
 
     params = model.parameters()
 
@@ -268,12 +269,12 @@ if __name__ == '__main__':
     total_step = len(train_loader)
     from lib.experiment_paths import record_model_runtime
     record_model_runtime(opt.train_save, model, optimizer=optimizer, loaders={'train': train_loader},
-                         details={'selection_split': 'val' if opt.val_path else None, 'checkpoint_policy': opt.checkpoint_policy, 'training_scales': [0.75, 1.0, 1.25],
+                         details={'selection_split': opt.selection_split, 'checkpoint_policy': opt.checkpoint_policy, 'training_scales': [0.75, 1.0, 1.25],
                                   'model_variant': 'PVT-CASCADE'})
 
     print("#" * 20, "Start Training", "#" * 20)
 
     for epoch in range(1, opt.epoch + 1):
         adjust_lr(optimizer, opt.lr, epoch, opt.decay_rate, opt.decay_epoch)
-        train(train_loader, model, optimizer, epoch, opt.val_path, model_name = model_name)
+        train(train_loader, model, optimizer, epoch, opt.test_path, model_name = model_name)
     

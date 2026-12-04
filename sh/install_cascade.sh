@@ -6,8 +6,8 @@ set -Eeuo pipefail
 export CONDA_BASE="${CONDA_BASE:-}"
 export CONDA_ENV_PREFIX="${CONDA_ENV_PREFIX:-}"
 export INSTALL_GPU="${INSTALL_GPU:-0}"
-# Explicit opt-in repair of an existing environment created by this installer.
-export CASCADE_REPAIR="${CASCADE_REPAIR:-0}"
+# Automatically resume installer-managed environments; 0 requests validation only.
+export CASCADE_REPAIR="${CASCADE_REPAIR:-1}"
 # Community conda-forge mirrors only; bypass unrelated external plugin hooks.
 # Disabling plugins requires the built-in classic solver (libmamba is a plugin).
 export CONDA_NO_PLUGINS=true
@@ -18,8 +18,10 @@ export MIRROR_PROBE_TIMEOUT="${MIRROR_PROBE_TIMEOUT:-12}"
 export PIP_INDEX="${PIP_INDEX:-https://pypi.tuna.tsinghua.edu.cn/simple}"
 export PIP_FALLBACK_INDEXES="${PIP_FALLBACK_INDEXES-https://mirrors.aliyun.com/pypi/simple https://mirrors.ustc.edu.cn/pypi/simple}"
 # Legacy CUDA wheel mirrors: try domestic sources sequentially, never change the pinned versions.
-export TORCH_INDEX="${TORCH_INDEX:-https://mirror.sjtu.edu.cn/pytorch-wheels/cu113/}"
-export TORCH_FALLBACK_INDEX="${TORCH_FALLBACK_INDEX-https://mirrors.nju.edu.cn/pytorch/whl/cu113/}"
+export TORCH_INDEX="${TORCH_INDEX:-https://mirrors.aliyun.com/pytorch-wheels/cu113/}"
+export TORCH_FALLBACK_INDEX="${TORCH_FALLBACK_INDEX-https://mirror.sjtu.edu.cn/pytorch-wheels/cu113/}"
+export WHEEL_ATTEMPTS="${WHEEL_ATTEMPTS:-4}"
+export WHEEL_ATTEMPT_TIMEOUT="${WHEEL_ATTEMPT_TIMEOUT:-1800}"
 # Optional official fallback, disabled by default for restricted networks.
 export ALLOW_OFFICIAL_TORCH="${ALLOW_OFFICIAL_TORCH:-0}"
 # Local wheel directory supports offline PyTorch/MMCV packages.
@@ -32,7 +34,7 @@ export MMCV_WHEELS="${MMCV_WHEELS:-https://download.openmmlab.com/mmcv/dist/cu11
 SCRIPT_PATH="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/$(basename "${BASH_SOURCE[0]}")"
 PROJECT_DIR="$(cd "$(dirname "$SCRIPT_PATH")/.." && pwd)"
 LOG_ROOT="${INSTALL_LOG_ROOT:-$PROJECT_DIR/logs}"
-[[ "${CASCADE_REPAIR}" =~ ^[01]$ && "$INSTALL_GPU" =~ ^[0-9]+$ ]]
+[[ "${CASCADE_REPAIR}" =~ ^[01]$ && "$INSTALL_GPU" =~ ^[0-9]+$ && "$ALLOW_OFFICIAL_TORCH" =~ ^[01]$ && "$WHEEL_ATTEMPTS" =~ ^[1-9][0-9]*$ && "$WHEEL_ATTEMPT_TIMEOUT" =~ ^[1-9][0-9]*$ ]]
 if [[ "${1:-}" != --foreground ]]; then
     mkdir -p "$LOG_ROOT"
     RUN_LOG_DIR="$(mktemp -d "$LOG_ROOT/install_cascade_$(date +%Y%m%d_%H%M%S)_XXXXXX")"
@@ -75,15 +77,21 @@ exec 9>"${CONDA_ENV_PREFIX}.cascade-install.lock"
 flock -n 9 || { echo '[ERROR] Another installer is using this prefix.' >&2; exit 2; }
 MARKER="$CONDA_ENV_PREFIX/.cascade-install-managed"
 NEEDS_INSTALL=1
+NEEDS_CONDA=1
 if [[ -e "$CONDA_ENV_PREFIX" || -L "$CONDA_ENV_PREFIX" ]]; then
     [[ -f "$CONDA_ENV_PREFIX/conda-meta/history" && -x "$CONDA_ENV_PREFIX/bin/python" ]] || {
         echo '[ERROR] Existing target is not a valid Conda environment; choose a new prefix.' >&2; exit 2;
     }
-    if [[ "$CASCADE_REPAIR" == 1 ]]; then
-        [[ -f "$MARKER" ]] || { echo '[ERROR] Refusing to modify unmanaged existing environment; choose a fresh prefix.' >&2; exit 2; }
+    if [[ "$CASCADE_REPAIR" == 1 && -f "$MARKER" ]]; then
+        echo '[INFO] Resuming managed CASCADE environment; completed stages will be reused.'
+        if "$CONDA_ENV_PREFIX/bin/python" -I -c 'import sys, importlib.metadata as m; assert sys.version_info[:3] == (3,8,20); assert all(m.version(k)==v for k,v in {"numpy":"1.24.4","scipy":"1.10.1","SimpleITK":"2.3.1","MedPy":"0.5.1"}.items())'; then
+            NEEDS_CONDA=0
+            echo '[SKIP] Conda native dependencies already installed.'
+        fi
     else
         NEEDS_INSTALL=0
-        echo '[INFO] Existing environment: validate only; no package changes. If failed, use a new prefix or CASCADE_REPAIR=1 for installer-managed environments.'
+        NEEDS_CONDA=0
+        echo '[INFO] Existing unmanaged environment or validation-only mode: no package changes.'
     fi
 fi
 # HEAD probes target actual package metadata, not terms.json. A failed probe
@@ -96,7 +104,7 @@ probe_mirror() {
     fi
     curl -fsSLI --connect-timeout 5 --max-time "$MIRROR_PROBE_TIMEOUT" "$url" >/dev/null
 }
-if [[ "$NEEDS_INSTALL" == 1 ]]; then
+if [[ "$NEEDS_CONDA" == 1 ]]; then
     STEP=02_conda_dependencies
     echo "[STEP] $STEP"
     printf 'CONDA_NO_PLUGINS=%s CONDA_SOLVER=%s\n' "$CONDA_NO_PLUGINS" "$CONDA_SOLVER"
@@ -167,48 +175,40 @@ if [[ "$NEEDS_INSTALL" == 1 ]]; then
     pip_install_mirrors pip==23.3.2 setuptools==69.5.1 wheel==0.43.0
     STEP=04_pytorch
     echo "[STEP] $STEP"
-    torch_specs=('torch==1.11.0+cu113' 'torchvision==0.12.0+cu113')
-    torch_wheel_dir="$RUN_LOG_DIR/torch_wheels"
-    mkdir -p "$torch_wheel_dir"
-    downloaded=0
-    if [[ -n "$WHEELHOUSE" ]]; then
-        if python -m pip download --no-deps --no-index --find-links "$WHEELHOUSE" -d "$torch_wheel_dir" "${torch_specs[@]}"; then downloaded=1; fi
+    # Use exact Linux cp38 wheel names and fixed SHA256. The torch digest is
+    # also present in the original mirror error; both are cross-checked
+    # against public exact-wheel lock records.
+    source "$PROJECT_DIR/sh/cascade_wheels.sh"
+    command -v curl >/dev/null
+    command -v sha256sum >/dev/null
+    torch_wheel_dir="$CONDA_ENV_PREFIX/.cascade-wheel-cache"
+    torch_sources=("$TORCH_INDEX" "$TORCH_FALLBACK_INDEX")
+    if [[ "$ALLOW_OFFICIAL_TORCH" == 1 ]]; then torch_sources+=("https://download.pytorch.org/whl/cu113"); fi
+    if python -I -c 'import importlib.metadata as m; assert m.version("torch")=="1.11.0+cu113" and m.version("torchvision")=="0.12.0+cu113"' 2>/dev/null; then
+        echo '[SKIP] Exact torch and torchvision already installed.'
+    else
+        torch_file='torch-1.11.0+cu113-cp38-cp38-linux_x86_64.whl'
+        vision_file='torchvision-0.12.0+cu113-cp38-cp38-linux_x86_64.whl'
+        cascade_fetch_wheel "$torch_file" 'b6a799bdb6ee3d914e5e62bddb4276d4a10248c1af4f2d217738e5f9ee27485b' "$torch_wheel_dir" "${torch_sources[@]}"
+        cascade_fetch_wheel "$vision_file" '37133e8c5b0ec2f01999e59116f6d0e36d9afb1c7f8f58bd0c3dc8996f835419' "$torch_wheel_dir" "${torch_sources[@]}"
+        python -m pip install --no-index --no-deps "$torch_wheel_dir/$torch_file" "$torch_wheel_dir/$vision_file"
     fi
-    if [[ "$downloaded" == 0 ]]; then
-        torch_sources=("$TORCH_INDEX" "$TORCH_FALLBACK_INDEX")
-        if [[ "$ALLOW_OFFICIAL_TORCH" == 1 ]]; then torch_sources+=("https://download.pytorch.org/whl/cu113"); fi
-        for source in "${torch_sources[@]}"; do
-            [[ -n "$source" ]] || continue
-            printf '[TORCH DOWNLOAD] %s\n' "$source"
-            if python -m pip download --no-deps --only-binary=:all: --index-url "$source" --timeout 45 --retries 2 -d "$torch_wheel_dir" "${torch_specs[@]}"; then
-                downloaded=1
-                break
-            fi
-            printf '[WARN] Torch mirror failed: %s\n' "$source" >&2
-        done
-    fi
-    if [[ "$downloaded" != 1 ]]; then
-        echo '[ERROR] Exact CUDA 11.3 wheels unavailable; supply WHEELHOUSE or override TORCH_INDEX (no CPU/version fallback).' >&2
-        exit 2
-    fi
-    python -m pip install --no-index --no-deps --find-links "$torch_wheel_dir" "${torch_specs[@]}"
     STEP=05_dependencies
     echo "[STEP] $STEP"
     # Same constraints apply to every pip dependency transaction; never upgrade core numerical/CUDA stack.
     # Try an explicitly supplied local MMCV wheel before reaching OpenMMLab.
     mmcv_ready=0
-    if [[ -n "$WHEELHOUSE" ]]; then
+    if python -I -c 'import importlib.metadata as m; assert m.version("mmcv-full")=="1.6.2"' 2>/dev/null; then mmcv_ready=1; fi
+    if [[ "$mmcv_ready" == 0 && -n "$WHEELHOUSE" ]]; then
         if python -m pip install --no-deps --no-index --only-binary=mmcv-full --find-links "$WHEELHOUSE" mmcv-full==1.6.2; then mmcv_ready=1; fi
     fi
     if [[ "$mmcv_ready" == 0 ]]; then
         printf '[MMCV DOWNLOAD] %s\n' "$MMCV_WHEELS"
-        python -m pip install --no-deps --no-index --only-binary=mmcv-full --find-links "$MMCV_WHEELS" mmcv-full==1.6.2
+        python -m pip install --timeout 30 --retries 2 --no-deps --no-index --only-binary=mmcv-full --find-links "$MMCV_WHEELS" mmcv-full==1.6.2
     fi
     # Torch/MMCV already installed from exact wheel sources; resolve remaining dependencies via domestic PyPI.
     pip_install_mirrors -c "$PROJECT_DIR/requirements-cascade-cu113.txt" -r "$PROJECT_DIR/requirements-cascade-cu113.txt"
-    # Downloads are reproducible from package sources; remove duplicate large wheels after installation succeeds.
-    rm -f -- "$torch_wheel_dir"/*.whl
-    rmdir "$torch_wheel_dir"
+    # Keep verified wheels and partials until all model acceptance checks pass.
 fi
 STEP=06_dependency_validation
 echo "[STEP] $STEP"
@@ -220,6 +220,10 @@ python -m unittest discover -s tests -p 'test_*topn.py'
 STEP=07_model_gpu_validation
 echo "[STEP] $STEP"
 python -u -m tools.install_acceptance
+# Clean only installer-owned wheel cache after full successful acceptance.
+if [[ "$NEEDS_INSTALL" == 1 && -d "$CONDA_ENV_PREFIX/.cascade-wheel-cache" ]]; then
+    find "$CONDA_ENV_PREFIX/.cascade-wheel-cache" -maxdepth 1 -type f \( -name "*.whl" -o -name "*.part" \) -delete
+fi
 STEP=08_manifests
 echo "[STEP] $STEP"
 python -m pip freeze > "$RUN_LOG_DIR/pip-freeze.txt"

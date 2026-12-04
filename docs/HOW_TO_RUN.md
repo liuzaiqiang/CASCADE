@@ -176,3 +176,6 @@ Polyp作者预处理包：https://drive.google.com/file/d/1pFxb9NbM8mj_rlSawTlcX
 
 ### Conda镜像访问重置/terms.json超时
 安装进程固定 `CONDA_NO_PLUGINS=true` 与 `CONDA_SOLVER=classic`，只使用配置的社区conda-forge源，不使用defaults，不修改base或全局配置。先探测linux-64/noarch repodata，再实际尝试安装，失败尝试下一个镜像（不自动覆盖失败留下的未知目录）。可通过 `CONDA_CHANNEL`、空格分隔的 `CONDA_FALLBACK_CHANNELS`、`MIRROR_PROBE_TIMEOUT` 覆盖；pip同样支持 `PIP_FALLBACK_INDEXES`。探测通过不保证包下载/求解成功。全部镜像失败时检查服务器DNS/代理/防火墙或离线渠道。core版本与GPU验收不变。
+
+### 大文件自动续装（当前规则）
+同一个 `bash sh/install_cascade.sh --foreground` 自动恢复带安装器标记的环境；已安装的精确Conda基础依赖和Torch/MMCV跳过，未知环境仅验收。阿里云优先、上海交大备用，直接下载精确Linux cp38 CUDA11.3 wheel，国内源不跟随外站重定向；官方源仍需显式开启。按源保留`.part`断点，失败自动续传或切换，下载无进度超时，完整文件SHA256不符绝不安装；全部GPU验收成功后清理安装器缓存。普通PyPI和MMCV仍沿用既定版本与下载配置。若网络中断，再执行同一个脚本，无需手动下载或删除环境。`CASCADE_REPAIR=0`仅验收已有环境。此前关于默认仅验收受管环境及旧PyTorch镜像顺序的描述以本节为准。

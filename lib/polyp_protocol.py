@@ -1,6 +1,6 @@
 """论文联合训练/独立测试协议的只读路径及样本检查，不依赖PyTorch。
 原作者数据包：data/polyp/TrainDataset 和 TestDataset/<benchmark>。
-不生成随机划分、不复制数据、不使用测试Dice选择权重。
+不生成随机划分、不复制数据。paper模式按作者代码使用测试Dice选权重。
 """
 from pathlib import Path
 import hashlib

@@ -14,4 +14,8 @@ set -euo pipefail
 # 两者都设为空则沿用已激活环境；仅一个为空则拒绝启动，防止误用base或其他模型的依赖。
 export CONDA_BASE="${CONDA_BASE-/home/mlf/anaconda3}"
 export CONDA_ENV_PREFIX="${CONDA_ENV_PREFIX-${CONDA_BASE:+$CONDA_BASE/envs/cascade}}"
+# internal：同数据集内部测试；paper：联合训练的同一权重测试论文五个benchmark。
+export POLYP_PROTOCOL="${POLYP_PROTOCOL:-internal}"
+# paper模式未设置DATASET_NAME时默认all，也可指定Kvasir、ClinicDB、ColonDB、EndoScene、ETIS。
+# PAPER_POLYP_ROOT默认从训练config恢复；如显式指定必须与训练协议一致。
 exec bash "$(dirname "${BASH_SOURCE[0]}")/launch.sh" test polyp "$@"

@@ -125,32 +125,27 @@ SMOKE_TEST=1 MAX_TEST_CASES=1 SAVE_PNG=1 CHECKPOINT=/actual/smoke/run/last.pth b
 ```
 
 
-## 当前生效：仅Dice筛选与论文7数据集支持
-已经删除此前Loss筛选开关、Python参数和榜单排名逻辑。训练Loss计算、反向传播和日志保留。Synapse仅Dice Top-N，ACDC及内部Polyp仅验证Dice best。SAVE_LAST独立保留。
+## 当前生效：严格复现作者的默认协议（覆盖此前历史说明）
+- Synapse、ACDC默认TransCASCADE，显式MODEL_VARIANT=PVT-CASCADE可复现论文另一变体；224输入，batch 24/12，150轮，AdamW 1e-4。
+- Synapse原18/12协议，关闭Top-N时按作者Dice >= best覆盖best.pth；用户指定的Top-N仍默认开启、只按Dice排名。ACDC原作者验证Dice严格超过0.8初始门槛或历史best才保存best.pth。未达到门槛时无best是预期行为。
+- Polyp默认paper，使用官方TrainDataset全量联合训练，不划独立val；每轮按作者顺序在5个TestDataset计算逐图Soft Dice（四位小数），按图像数加权，严格超过历史best（初值0）保存PolypPVT-CASCADE.pth及当轮历史best。训练后统一用该best测试5个数据集，计算Hard Dice/IoU。不得将此结果称为独立盲测。
+- 仍可显式POLYP_PROTOCOL=internal进行非论文单数据集独立对照；不得混报两种协议。旧paper固定末轮或独立val的权重不得用于当前作者协议测试，需重训。
+- Loss仅用于训练与日志，不用于选择权重。SAVE_LAST保留用户要求的末轮独立权重；不替代Best。
+- 公共data和pretrained_pth默认从项目根上四级读取，训练/测试日志、权重目录和队列机制保留。
 
 ```bash
-# 单数据集内部实验（原有EMCAD风格，需实际存在相同独立划分）
-DATASET_NAME=ColonDB bash sh/start_train_polyp.sh
-DATASET_NAME=ColonDB CHECKPOINT=/actual/run/PolypPVT-CASCADE.pth bash sh/start_test_polyp.sh
-# 两种多器官模型按作者超参数运行；先做GPU真实数据验收
-MODEL_VARIANT=PVT-CASCADE SYNAPSE_TOPK_SIZE=5 bash sh/start_train_synapse.sh
-MODEL_VARIANT=TransCASCADE SYNAPSE_TOPK_SIZE=5 bash sh/start_train_synapse.sh
+# 默认作者模型/协议
+bash sh/start_train_synapse.sh
+bash sh/start_train_acdc.sh
+bash sh/start_train_polyp.sh
+CHECKPOINT=/actual/run/PolypPVT-CASCADE.pth bash sh/start_test_polyp.sh
+QUEUE_MODE=train-test bash sh/run_seed_queue.sh polyp 2222 3407 5678 1234 2026
+# 显式PVT变体
+MODEL_VARIANT=PVT-CASCADE bash sh/start_train_synapse.sh
 MODEL_VARIANT=PVT-CASCADE bash sh/start_train_acdc.sh
-MODEL_VARIANT=TransCASCADE bash sh/start_train_acdc.sh
-# 论文息肉联合训练，预先固定第100轮权重，不用任何测试集选best
-POLYP_PROTOCOL=paper SAVE_LAST=1 bash sh/start_train_polyp.sh
-# 统一权重测试全部5个数据集
-POLYP_PROTOCOL=paper CHECKPOINT=/actual/run/last.pth bash sh/start_test_polyp.sh
-# 单独测试某个论文数据集；可用Kvasir、ClinicDB、ColonDB、EndoScene、ETIS
-POLYP_PROTOCOL=paper DATASET_NAME=ETIS CHECKPOINT=/actual/run/last.pth bash sh/start_test_polyp.sh
-# 可选：从原1448张训练池预先划出独立验证集，按验证Dice筛选，不等同于完整训练池设置
-POLYP_PROTOCOL=paper PAPER_TRAIN_PATH=/actual/train PAPER_VAL_PATH=/actual/val bash sh/start_train_polyp.sh
-# 此时测试使用PolypPVT-CASCADE.pth
-# 5次独立运行，训练后自动逐次用预定权重测试全部5个benchmark
-POLYP_PROTOCOL=paper QUEUE_MODE=train-test bash sh/run_seed_queue.sh polyp 2222 3407 5678 1234 2026
+# 非论文单数据集对照（显式）
+POLYP_PROTOCOL=internal DATASET_NAME=ColonDB bash sh/start_train_polyp.sh
+POLYP_PROTOCOL=internal DATASET_NAME=ColonDB CHECKPOINT=/actual/run/PolypPVT-CASCADE.pth bash sh/start_test_polyp.sh
 ```
 
-默认共享目录：项目根上四级data/polyp/TrainDataset/{images,masks}，TestDataset/{Kvasir,CVC-ClinicDB,CVC-ColonDB,CVC-300,ETIS-LaribPolypDB}/{images,masks}。可用PAPER_POLYP_ROOT显式覆盖。原作者README提供预处理包：https://drive.google.com/file/d/1pFxb9NbM8mj_rlSawTlcXG1OdVGAbRQC/view 。不使用内部target目录替代官方划分。论文训练池1448张，测试总计800张（100/64/380/60/196）；论文文字中的900和548顺序与数据总量不一致，以原始文件清单为准。代码检查数量、配对和精确图像SHA256重叠，无法保证视频级去重或证明官方文件身份。原作者训练代码实际用五个测试集软Dice选择best；为避免测试选择偏差，本分支paper模式默认固定末轮，提供独立val时按Dice选择best，不能宣称完全等同作者选择策略。原作者训练/测试的四头损失与输出聚合、352输入、16 batch、100 epoch、1e-4 AdamW、多尺度及测试阈值不变。测试输出逐样本CSV及五数据集summary.csv。作者表3为PVT-CASCADE五次平均，不报告TransCASCADE息肉指标。尚未在真实GPU数据执行，不承诺达到论文数值。
-
-### 数据数量差异说明（覆盖上文仅1448的限制）
-WACV2023论文写548/64（推断ClinicDB）及900/100；PraNet官方README和同作者WACV2024 G-CASCADE补充材料则为550/62及900/100。已支持且只允许这两组联动计数：1448/800或1450/798，实际训练池及每个测试集数量写入config.json的paper_counts，独立测试严格复用记录计数。必须先以作者下载包的真实文件为准，不得自行搬动2张图来凑数，也不能把其他任意划分称为作者原划分。来源：https://github.com/DengPingFan/PraNet/blob/master/README.md ；https://openaccess.thecvf.com/content/WACV2024/supplemental/Rahman_G-CASCADE_Efficient_Cascaded_WACV_2024_supplemental.pdf 。
+Polyp作者预处理包：https://drive.google.com/file/d/1pFxb9NbM8mj_rlSawTlcXG1OdVGAbRQC/view 。默认data/polyp/TrainDataset与TestDataset/{CVC-300,CVC-ClinicDB,Kvasir,CVC-ColonDB,ETIS-LaribPolypDB}，每个均含images/masks；PAPER_POLYP_ROOT可覆盖根目录。两种已公开计数1448/800（ClinicDB 64）或1450/798（ClinicDB 62）均可，必须使用作者数据包实际划分，不自行凑数。训练计数写入config.json，五集最终测试复用。同一作者后续G-CASCADE补充材料：https://openaccess.thecvf.com/content/WACV2024/supplemental/Rahman_G-CASCADE_Efficient_Cascaded_WACV_2024_supplemental.pdf 。原作者Soft Dice选权重涉及测试集复用，代码日志明确提示。真实GPU验收未运行。

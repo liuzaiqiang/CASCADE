@@ -6,6 +6,8 @@ import numpy as np
 import random
 import torch
 from lib.file_load_audit import audit_load
+from lib.polyp_protocol import pair_index
+from pathlib import Path
 
 
 class PolypDataset(data.Dataset):
@@ -16,10 +18,11 @@ class PolypDataset(data.Dataset):
         self.trainsize = trainsize
         self.augmentations = augmentations
         print(self.augmentations)
-        self.images = [image_root + f for f in os.listdir(image_root) if f.endswith('.jpg') or f.endswith('.png')]
-        self.gts = [gt_root + f for f in os.listdir(gt_root) if f.endswith('.png')]
-        self.images = sorted(self.images)
-        self.gts = sorted(self.gts)
+        pairs = pair_index(Path(image_root).parent)
+        if Path(gt_root).resolve() != (Path(image_root).parent / 'masks').resolve():
+            raise ValueError('Expected matching images/masks directories')
+        self.images = [str(image) for image, _ in pairs]
+        self.gts = [str(mask) for _, mask in pairs]
         self.filter_files()
         self.size = len(self.images)
         if self.augmentations == 'True':
@@ -149,10 +152,11 @@ def get_loader(image_root, gt_root, batchsize, trainsize, shuffle=True, num_work
 class test_dataset:
     def __init__(self, image_root, gt_root, testsize):
         self.testsize = testsize
-        self.images = [image_root + f for f in os.listdir(image_root) if f.endswith('.jpg') or f.endswith('.png')]
-        self.gts = [gt_root + f for f in os.listdir(gt_root) if f.endswith('.tif') or f.endswith('.png')]
-        self.images = sorted(self.images)
-        self.gts = sorted(self.gts)
+        pairs = pair_index(Path(image_root).parent)
+        if Path(gt_root).resolve() != (Path(image_root).parent / 'masks').resolve():
+            raise ValueError('Expected matching images/masks directories')
+        self.images = [str(image) for image, _ in pairs]
+        self.gts = [str(mask) for _, mask in pairs]
         self.transform = transforms.Compose([
             transforms.Resize((self.testsize, self.testsize)),
             transforms.ToTensor(),
@@ -176,9 +180,7 @@ class test_dataset:
         image = self.rgb_loader(self.images[self.index])
         image = self.transform(image).unsqueeze(0)
         gt = self.binary_loader(self.gts[self.index])
-        name = self.images[self.index].split('/')[-1]
-        if name.endswith('.jpg'):
-            name = name.split('.jpg')[0] + '.png'
+        name = Path(self.images[self.index]).stem + '.png'
         self.index += 1
         return image, gt, name
 

@@ -94,7 +94,7 @@ case "$FAMILY" in
  polyp)
 # 模型变体区分PVT编码器与CNN-ViT混合编码器；对应权重结构不同，不可混用。默认值参照原作者入口及本次PVT对比目标。
   VARIANT=PVT-CASCADE
-# DATASET_NAME指定共享target目录下的具体息肉数据集；ColonDB、Kvasir与ClinicDB不能在未核实划分时混用或将内部训练当作外部泛化。
+# DATASET_NAME指定共享cascade_polyp_target目录下的具体息肉数据集；ColonDB、Kvasir与ClinicDB不能在未核实划分时混用或将内部训练当作外部泛化。
   POLYP_PROTOCOL="${POLYP_PROTOCOL:-paper}"
   [[ "$POLYP_PROTOCOL" == internal || "$POLYP_PROTOCOL" == paper ]] || { echo "Invalid POLYP_PROTOCOL" >&2; exit 2; }
   if [[ "$POLYP_PROTOCOL" == paper ]]; then
@@ -108,7 +108,7 @@ case "$FAMILY" in
 # 数据加载子进程数可依服务器CPU和共享内存调整；0通常用于排查多进程读取问题。增加worker不会增大模型参数，但可能增加内存占用。
   NUM_WORKERS="${NUM_WORKERS:-4}"
 # 该参数覆盖息肉数据根，不是某张图像的路径；子目录必须包含训练、验证或测试的images/masks，并由真实数据验证确保一一对应。
-  POLYP_ROOT="${POLYP_ROOT:-$DATA_ROOT/polyp/target}"
+  POLYP_ROOT="${POLYP_ROOT:-$DATA_ROOT/polyp/cascade_polyp_target}"
   if [[ "$MODE" == train ]]; then
     ENTRY=train_polyp.py
     COMMON=(--dataset_name "$DATASET_NAME" --img_size "$IMG_SIZE" --batchsize "$BATCH_SIZE" --epoch "$MAX_EPOCHS" --lr "$BASE_LR" --seed "$SEED" --num_workers "$NUM_WORKERS")

@@ -127,6 +127,9 @@ def train(train_loader, model, optimizer, epoch, test_path, model_name = 'PVT-CA
     logging.info('EPOCH_TRAIN epoch=%d mean_multiscale_loss=%.8f sample_updates=%d', epoch, epoch_loss, epoch_samples)
     if opt.save_last and epoch == opt.epoch:
         torch.save(model.state_dict(), os.path.join(save_path, 'last.pth'))
+    # 论文训练池完整使用且没有独立val时，预先指定末轮权重，不能使用测试集筛选。
+    if test_path is None:
+        return
     # choose the best model
 
     global dict_plot
@@ -202,25 +205,38 @@ if __name__ == '__main__':
     parser.add_argument('--num_workers', type=int, default=4)
     parser.add_argument('--pretrained_weight', default=None)
     parser.add_argument('--save_last', type=int, choices=[0, 1], default=1)
+    parser.add_argument('--polyp_protocol', choices=['internal', 'paper'], default='internal')
+    parser.add_argument('--paper_root', default=None, help='Author polyp root containing TrainDataset and TestDataset')
     opt = parser.parse_args()
-    # 直接Python启动也必须按实际dataset_name选择共享数据，而非固定ColonDB。
-    opt.train_path = opt.train_path or str(POLYP_ROOT / opt.dataset_name / 'train')
-    opt.val_path = opt.val_path or str(POLYP_ROOT / opt.dataset_name / 'val')
+    from pathlib import Path
+    from lib.project_paths import DATA_ROOT
+    from lib.polyp_protocol import PAPER_DATASET, inspect_paper_protocol
+    from lib.polyp_splits import check_polyp_splits
+    if opt.polyp_protocol == 'paper':
+        opt.dataset_name = PAPER_DATASET
+        opt.paper_root = str(Path(opt.paper_root or DATA_ROOT / 'polyp').expanduser().resolve())
+        opt.train_path = str(Path(opt.train_path or Path(opt.paper_root) / 'TrainDataset').expanduser().resolve())
+        if opt.val_path:
+            opt.val_path = str(Path(opt.val_path).expanduser().resolve())
+            check_polyp_splits(opt.train_path, opt.val_path)
+        elif not opt.save_last:
+            raise ValueError('Paper protocol without independent validation requires --save_last 1')
+        opt.paper_counts = inspect_paper_protocol(opt.train_path, Path(opt.paper_root) / 'TestDataset', opt.val_path)
+        opt.checkpoint_policy = 'validation_dice' if opt.val_path else 'fixed_final_epoch'
+        print('PAPER_PROTOCOL:', opt.paper_counts, 'CHECKPOINT_POLICY:', opt.checkpoint_policy, flush=True)
+    else:
+        opt.train_path = opt.train_path or str(POLYP_ROOT / opt.dataset_name / 'train')
+        opt.val_path = opt.val_path or str(POLYP_ROOT / opt.dataset_name / 'val')
+        if Path(opt.val_path).resolve().name.lower() not in ('val', 'valid', 'validation'):
+            raise ValueError('Require an independent validation directory')
+        check_polyp_splits(opt.train_path, opt.val_path)
+        opt.checkpoint_policy = 'validation_dice'
     import random
     random.seed(opt.seed)
     np.random.seed(opt.seed)
     torch.manual_seed(opt.seed)
     torch.cuda.manual_seed_all(opt.seed)
-    from pathlib import Path
-    if Path(opt.train_path).resolve() == Path(opt.val_path).resolve() or Path(opt.val_path).resolve().name.lower() not in ('val', 'valid', 'validation'):
-        raise ValueError('Require distinct training and independent validation directories')
-    for root in (opt.train_path, opt.val_path):
-        for subdir in ('images', 'masks'):
-            if not (Path(root) / subdir).is_dir():
-                raise FileNotFoundError(str(Path(root) / subdir))
     from lib.experiment_paths import reserve, record
-    from lib.polyp_splits import check_polyp_splits
-    check_polyp_splits(opt.train_path, opt.val_path)
     opt.train_save = os.path.join(reserve('Polyp', opt.dataset_name, 'PVT-CASCADE', opt.img_size, opt.batchsize, opt.epoch, opt.lr, opt.seed, opt.train_save, encoder='pvt_v2_b2', optimizer=opt.optimizer), '')
     from lib.project_paths import PVT_WEIGHT
     record(opt.train_save, opt, family='polyp', pretrained=opt.pretrained_weight or PVT_WEIGHT)
@@ -252,7 +268,7 @@ if __name__ == '__main__':
     total_step = len(train_loader)
     from lib.experiment_paths import record_model_runtime
     record_model_runtime(opt.train_save, model, optimizer=optimizer, loaders={'train': train_loader},
-                         details={'selection_split': 'val', 'training_scales': [0.75, 1.0, 1.25],
+                         details={'selection_split': 'val' if opt.val_path else None, 'checkpoint_policy': opt.checkpoint_policy, 'training_scales': [0.75, 1.0, 1.25],
                                   'model_variant': 'PVT-CASCADE'})
 
     print("#" * 20, "Start Training", "#" * 20)

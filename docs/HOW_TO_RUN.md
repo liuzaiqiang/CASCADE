@@ -50,7 +50,7 @@ bash sh/install_cascade.sh
 # 按启动输出的日志路径查看，出现 INSTALL SUCCESS 且 exit_code=0 后再激活
 conda activate cascade
 ```
-默认后台安装，保留独立安装日志、PID、最终退出码、pip-freeze与conda-explicit。原作者明确要求Python 3.8、PyTorch 1.11.0、torchvision 0.12.0，requirements指定cu113。其他版本为兼容性选型，实际安装与模型运行尚未验证。默认不覆盖同名环境，不修改base或EMCAD。可用CONDA_BASE、CONDA_CHANNEL、PIP_INDEX、TORCH_INDEX、MMCV_WHEELS覆盖下载配置。Python 3.8已经停止官方维护，本环境仅供历史模型复现。
+默认后台安装，保留独立安装日志、PID、最终退出码、pip-freeze与conda-explicit。原作者明确要求Python 3.8、PyTorch 1.11.0、torchvision 0.12.0，requirements指定cu113。其他版本为兼容性选型：NumPy 1.24.4、SciPy 1.10.1、MedPy 0.5.1、SimpleITK 2.3.1由conda-forge共同求解，随后安装原版CUDA wheel和固定pip依赖。默认不修改已有环境，仅验收；仅CASCADE_REPAIR=1且有安装器标记时允许修复，不修改base或EMCAD。可用CONDA_BASE、CONDA_CHANNEL、PIP_INDEX、TORCH_INDEX、MMCV_WHEELS覆盖下载配置。Python 3.8已经停止官方维护，本环境仅供历史模型复现。
 
 ## Synapse在线Top-N与只读评价
 参考EMCAD 49ad12e 的trainer.py、utils/synapse_candidate_selection.py。仅Synapse启用，ACDC、Polyp各自使用独立Top-N榜单。每轮训练后完整12例Dice，符合门槛且能入榜才重新完整12例计算Dice/HD95/IoU/ASSD。排序只看基础Dice，平分不挤掉已满榜单的旧候选。默认开启、N=6、阈值0%（不套用EMCAD的84.10%）。开启时仅保存Top-N文件；关闭时仅严格刷新best.pth，不再额外保存周期权重，与参考模式一致。历史CSV/JSONL保留已淘汰候选；manifest是当前榜单。HD95以网格单位记录，空表面未定义距离为nan，JSON为null，不伪造0。冒烟模式关闭Top-N。所有评价通过eval/no_grad与参数版本、梯度、buffer检查；未使用optimizer、未反向、未重载权重。评价集参与选权重，不是独立盲测。
@@ -61,7 +61,7 @@ CONDA_BASE=/root/miniconda3 CONDA_ENV_PREFIX=/root/miniconda3/envs/cascade bash 
 # 已激活正确环境且希望跳过脚本激活时，两项必须显式设空：
 CONDA_BASE= CONDA_ENV_PREFIX= bash sh/start_train_synapse.sh
 ```
-六个训练/测试入口顶部均提供可修改的Conda路径默认值（/home/mlf/anaconda3及其envs/cascade），launch.sh执行真正激活；外部变量优先。安装脚本仍用于创建新环境，不强制激活待创建环境。
+六个训练/测试入口与安装脚本共享动态Conda定位逻辑；外部变量可覆盖，显式双空使用当前已激活环境。
 
 ## 同模型多种子连续训练
 参考EMCAD sh/run_seed_queue.sh；CASCADE现有wrapper使用exec，不能source后直接wait，因此新增内部CASCADE_QUEUE_WAIT模式，默认单次启动行为不变。队列复用对应start_train脚本，仅逐次设置SEED，等待实际Python退出才启动下一个seed。整条队列默认nohup后台运行；默认QUEUE_MODE=train仅训练；可选train-test依次训练与独立测试，或test执行显式权重的测试队列；不按测试指标挑选种子。Synapse Top-N保持原样；ACDC、Polyp均仅保留当前榜单权重及历史指标。
@@ -164,3 +164,9 @@ Polyp作者预处理包：https://drive.google.com/file/d/1pFxb9NbM8mj_rlSawTlcX
 - `sh/start_train_acdc.sh` 顶部：`ACDC_TOPK_ENABLED=1`、`ACDC_TOPK_SIZE=6`、`ACDC_TOPK_DICE_THRESHOLD=80.0`。仅按原有验证集平均Dice排名，门槛为百分数，达到门槛且榜单未满或严格超过末位才入榜；同分早轮优先。
 - 入榜保存 `epoch_XXX_dice_XX.XX.pth`；淘汰时从实时榜单移除并删除对应pth，历史入榜指标继续记录。`acdc_topk_manifest.json`、`acdc_topk_history.jsonl`、`acdc_epoch_metrics.jsonl` 分别记录当前榜单、所有入榜事件及每轮验证轨迹。
 - 无论是否启用Top-N、是否达到门槛，均从首个有效验证结果开始维护全局 `best.pth`。全程低于门槛时榜单为空，仍有最高验证Dice的best.pth；SAVE_LAST独立。默认连续训练测试队列继续使用best.pth。未使用测试集选权重，不新增推理或改变网络/损失。
+
+## CASCADE共享环境一键安装与验收
+- `bash sh/install_cascade.sh` 默认后台；`bash sh/install_cascade.sh --foreground` 前台同步并保存日志。默认选物理GPU 0，`INSTALL_GPU=1` 可选另一张卡。空闲GPU上执行。
+- 固定Python 3.8.20、torch 1.11.0+cu113、torchvision 0.12.0+cu113；MedPy 0.5.1使用conda-forge预编译包，与NumPy 1.24.4/SciPy 1.10.1/SimpleITK 2.3.1共同求解。mmcv-full 1.6.2仅使用匹配的二进制wheel。禁止将CASCADE依赖安装到base。
+- 安装器成功标志要求pip check、语法检查、CPU Top-N单元测试、实际MedPy指标/NumPy桥接、两种模型Synapse/ACDC与PVT息肉的合成GPU前向/反向/AdamW更新/评估全部通过。不读取真实数据或预训练权重，不等同真实训练验收。
+- 已有环境默认只验收，不静默覆盖。新安装成功创建Conda环境后写管理标记；如后续依赖安装失败，可 `CASCADE_REPAIR=1 bash sh/install_cascade.sh` 修复该受管环境，其他环境请选择新prefix。不会自动删除已有环境。默认conda-forge；网络、驱动、存储、显存或解析失败均保留日志和非零退出码。

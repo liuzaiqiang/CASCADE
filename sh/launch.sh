@@ -18,21 +18,18 @@ cd "$PROJECT_DIR"
 export DATA_ROOT="${DATA_ROOT:-$(realpath -m "$PROJECT_DIR/../../../../data")}"
 # PRETRAINED_ROOT为独立公共预训练目录；不是训练产物model_pth。模型内部默认从这里读取PVT或ViT权重。
 export PRETRAINED_ROOT="${PRETRAINED_ROOT:-$(realpath -m "$PROJECT_DIR/../../../../pretrained_pth")}"
-# 服务器专属配置（可直接改下面两行；外部环境变量优先）。使用 - 而非 :- 保留显式空值。
-# CONDA_BASE 是已有Conda安装根目录，CONDA_ENV_PREFIX 是本项目环境绝对路径；不是环境名称字符串。
-# 两者都设为空则沿用已激活环境；仅一个为空则拒绝启动，防止误用base或其他模型的依赖。
-export CONDA_BASE="${CONDA_BASE-/home/mlf/anaconda3}"
-export CONDA_ENV_PREFIX="${CONDA_ENV_PREFIX-${CONDA_BASE:+$CONDA_BASE/envs/cascade}}"
-# 二者同时非空时自动激活；显式双空才使用当前环境。
-if [[ -n "${CONDA_BASE:-}" || -n "${CONDA_ENV_PREFIX:-}" ]]; then
-  : "${CONDA_BASE:?set CONDA_BASE}" "${CONDA_ENV_PREFIX:?set CONDA_ENV_PREFIX}"
-  [[ -f "$CONDA_BASE/etc/profile.d/conda.sh" && -d "$CONDA_ENV_PREFIX" ]] || { echo "Invalid Conda paths: $CONDA_BASE / $CONDA_ENV_PREFIX" >&2; exit 2; }
-  # 某些旧Conda activate脚本依赖未定义变量，暂时禁用nounset，激活失败仍由errexit终止。
+# 默认自动定位cascade；显式双空表示沿用当前环境（保留历史调试入口）。
+if [[ "${CONDA_BASE+x}" == x && "${CONDA_ENV_PREFIX+x}" == x && -z "$CONDA_BASE" && -z "$CONDA_ENV_PREFIX" ]]; then
+  echo '[INFO] Explicit current-environment mode'
+else
+  source "$PROJECT_DIR/sh/conda_paths.sh"
+  cascade_resolve_conda
+  [[ -d "$CONDA_ENV_PREFIX" ]] || { echo "Missing CASCADE environment: $CONDA_ENV_PREFIX; run sh/install_cascade.sh" >&2; exit 2; }
   set +u
   source "$CONDA_BASE/etc/profile.d/conda.sh"
   conda activate "$CONDA_ENV_PREFIX"
   set -u
-  [[ "${CONDA_PREFIX:-}" == "$CONDA_ENV_PREFIX" ]] || { echo "Conda activation prefix mismatch" >&2; exit 2; }
+  [[ "$(realpath "${CONDA_PREFIX:-/}")" == "$CONDA_ENV_PREFIX" ]] || { echo "Conda activation prefix mismatch" >&2; exit 2; }
 fi
 # Python解释器可指向独立CASCADE环境；禁用用户site-packages以减少依赖串扰。
 export PYTHONNOUSERSITE=1

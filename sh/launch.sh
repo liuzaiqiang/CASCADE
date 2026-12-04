@@ -79,6 +79,7 @@ case "$FAMILY" in
 # 任务专属参数通过数组追加，保证其真正传入对应argparse入口；测试必须提供指定权重，不能依据测试结果自动挑选候选权重。
     ARGS=(--checkpoint "${CHECKPOINT:?explicit checkpoint required}")
     if [[ "${SAVE_PNG:-0}" == 1 ]]; then ARGS+=(--save_png); fi
+    if [[ "${SMOKE_TEST:-0}" == 1 ]]; then ARGS+=(--smoke_test --max_cases "${MAX_TEST_CASES:-1}"); fi
   fi
   ;;
  acdc)

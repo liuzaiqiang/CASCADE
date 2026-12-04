@@ -170,3 +170,6 @@ Polyp作者预处理包：https://drive.google.com/file/d/1pFxb9NbM8mj_rlSawTlcX
 - 固定Python 3.8.20、torch 1.11.0+cu113、torchvision 0.12.0+cu113；MedPy 0.5.1使用conda-forge预编译包，与NumPy 1.24.4/SciPy 1.10.1/SimpleITK 2.3.1共同求解。mmcv-full 1.6.2仅使用匹配的二进制wheel。禁止将CASCADE依赖安装到base。
 - 安装器成功标志要求pip check、语法检查、CPU Top-N单元测试、实际MedPy指标/NumPy桥接、两种模型Synapse/ACDC与PVT息肉的合成GPU前向/反向/AdamW更新/评估全部通过。不读取真实数据或预训练权重，不等同真实训练验收。
 - 已有环境默认只验收，不静默覆盖。新安装成功创建Conda环境后写管理标记；如后续依赖安装失败，可 `CASCADE_REPAIR=1 bash sh/install_cascade.sh` 修复该受管环境，其他环境请选择新prefix。不会自动删除已有环境。默认conda-forge；网络、驱动、存储、显存或解析失败均保留日志和非零退出码。
+
+## 国内镜像优先安装
+默认 Conda 使用清华 conda-forge 完整 URL（避免裸 channel 解析到国外），PyPI 使用清华源，PyTorch cu113 优先上海交大、失败后南京大学。镜像是否保留旧 wheel 由服务器实际下载验证，严格锁版本，不降级到CPU或其它CUDA。默认不尝试国外 PyTorch，显式 ALLOW_OFFICIAL_TORCH=1 可开启官方备用。MMCV 使用匹配 OpenMMLab wheel 索引，未确认通用国内镜像；可设置 WHEELHOUSE 为本地预下载 wheel 目录或 MMCV_WHEELS 为可用索引。CONDA_CHANNEL、PIP_INDEX、TORCH_INDEX、TORCH_FALLBACK_INDEX 均可覆盖，不修改全局 Conda/pip 配置。Conda 关闭 notices 拉取，保留 TLS 校验。后台安装日志记录镜像和失败阶段。

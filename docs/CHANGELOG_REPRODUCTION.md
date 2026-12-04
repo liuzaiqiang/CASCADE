@@ -57,3 +57,6 @@ ACDC与Polyp统一取消历史淘汰权重保留分支；仅删除本次实验�
 
 ## CASCADE一键环境安装修复
 NumPy 1.24.4兼容MedPy 0.5.1；Conda预编译数值/医学依赖共同求解，原作者PyTorch/cu113不变。共享动态Conda路径，现有环境默认只验收、受管环境可显式修复。增加真实两模型合成GPU训练步和MedPy指标验收，失败不打印成功。未在真实3090Ti执行安装。
+
+## 国内镜像优先
+Conda/PyPI改清华镜像，PyTorch精确cu113 wheel优先上海交大、南京大学备用，官方源显式启用；支持本地wheelhouse、关闭Conda notices并限制重试。不改变依赖版本和验收逻辑。

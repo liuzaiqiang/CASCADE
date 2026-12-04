@@ -4,8 +4,8 @@
 # CONDA_BASE / CONDA_ENV_PREFIX：两者同时指定时，统一启动器source已有conda.sh并激活目标环境；否则沿用终端当前环境。建议先conda activate cascade，避免误用EMCAD依赖或系统Python。
 # PYTHON_BIN：默认python；可指定环境中的绝对解释器路径。DATA_ROOT、PRETRAINED_ROOT分别覆盖公共数据和编码器权重根，默认都从项目根上四级定位。PRETRAINED_WEIGHT仅训练时覆盖具体编码器权重；测试仅加载完整分割checkpoint。
 # 输出目录由Python实际解析参数生成，日志、PID集中在项目根logs/；追加的命令行参数优先于默认参数。不要根据日志文件名判断覆盖后的真实参数，以COMMAND与config.json为准。
-# MODEL_VARIANT默认PVT-CASCADE（本分支比较目标），可改TransCASCADE复现原训练入口。IMG_SIZE默认224，必须是32的倍数；BATCH_SIZE默认24，控制一次优化器更新的切片数，不是病例数；MAX_EPOCHS默认150；BASE_LR默认0.0001，对AdamW初始学习率及固定学习率生效；SEED默认2222，控制随机初始化与数据增强。
-# NUM_WORKERS默认8，用于并行读取切片，内存或共享内存不足时可降低；Top-N默认开启、N=6、门槛0%；关闭才保存best.pth。18个训练病例、12个评价病例，不另外拆分，评价集用于选权重，不是独立盲测。
+# MODEL_VARIANT默认TransCASCADE（原作者训练/测试入口），可显式选择论文报告的PVT-CASCADE。IMG_SIZE默认224，必须是32的倍数；BATCH_SIZE默认24，控制一次优化器更新的切片数，不是病例数；MAX_EPOCHS默认150；BASE_LR默认0.0001，对AdamW初始学习率及固定学习率生效；SEED默认2222，控制随机初始化与数据增强。
+# NUM_WORKERS默认8，用于并行读取切片，内存或共享内存不足时可降低；Top-N默认开启、N=6、门槛0%；关闭才按作者规则保存best.pth。18个训练病例、12个评价病例，不另外拆分，评价集用于选权重，不是独立盲测。
 # SMOKE_TEST=1仅供训练调试，会把实际epoch设为1，MAX_TRAIN_BATCHES默认2、MAX_VALID_CASES默认1，限制训练和评价工作量；不允许使用冒烟权重做正式结果。SAVE_PNG=1仅测试时输出分割叠加图，可能增加I/O。
 # CHECKPOINT：显式给出本次要评价的完整分割权重；禁止自动挑选最新或最优实验，以避免把其他超参数的模型误作本次结果。测试尺寸、模型变体必须和训练config.json一致。OUTPUT_DIR可在Polyp测试中覆盖预测保存目录。
 # set -euo pipefail：未处理命令失败、未定义变量或管道失败立即退出；exec替换当前包装Shell，所有附加参数按原样转交，不使用eval。

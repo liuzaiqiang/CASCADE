@@ -172,4 +172,7 @@ Polyp作者预处理包：https://drive.google.com/file/d/1pFxb9NbM8mj_rlSawTlcX
 - 已有环境默认只验收，不静默覆盖。新安装成功创建Conda环境后写管理标记；如后续依赖安装失败，可 `CASCADE_REPAIR=1 bash sh/install_cascade.sh` 修复该受管环境，其他环境请选择新prefix。不会自动删除已有环境。默认conda-forge；网络、驱动、存储、显存或解析失败均保留日志和非零退出码。
 
 ## 国内镜像优先安装
-默认 Conda 使用清华 conda-forge 完整 URL（避免裸 channel 解析到国外），PyPI 使用清华源，PyTorch cu113 优先上海交大、失败后南京大学。镜像是否保留旧 wheel 由服务器实际下载验证，严格锁版本，不降级到CPU或其它CUDA。默认不尝试国外 PyTorch，显式 ALLOW_OFFICIAL_TORCH=1 可开启官方备用。MMCV 使用匹配 OpenMMLab wheel 索引，未确认通用国内镜像；可设置 WHEELHOUSE 为本地预下载 wheel 目录或 MMCV_WHEELS 为可用索引。CONDA_CHANNEL、PIP_INDEX、TORCH_INDEX、TORCH_FALLBACK_INDEX 均可覆盖，不修改全局 Conda/pip 配置。Conda 关闭 notices 拉取，保留 TLS 校验。后台安装日志记录镜像和失败阶段。
+默认 Conda 使用南京大学 conda-forge 完整 URL（中科大、清华备用），PyPI 使用清华源（阿里云、中科大备用），PyTorch cu113 优先上海交大、失败后南京大学。镜像是否保留旧 wheel 由服务器实际下载验证，严格锁版本，不降级到CPU或其它CUDA。默认不尝试国外 PyTorch，显式 ALLOW_OFFICIAL_TORCH=1 可开启官方备用。MMCV 使用匹配 OpenMMLab wheel 索引，未确认通用国内镜像；可设置 WHEELHOUSE 为本地预下载 wheel 目录或 MMCV_WHEELS 为可用索引。CONDA_CHANNEL、PIP_INDEX、TORCH_INDEX、TORCH_FALLBACK_INDEX 均可覆盖，不修改全局 Conda/pip 配置。Conda 关闭 notices 拉取，保留 TLS 校验。后台安装日志记录镜像和失败阶段。
+
+### Conda镜像访问重置/terms.json超时
+安装进程固定 `CONDA_NO_PLUGINS=true` 与 `CONDA_SOLVER=classic`，只使用配置的社区conda-forge源，不使用defaults，不修改base或全局配置。先探测linux-64/noarch repodata，再实际尝试安装，失败尝试下一个镜像（不自动覆盖失败留下的未知目录）。可通过 `CONDA_CHANNEL`、空格分隔的 `CONDA_FALLBACK_CHANNELS`、`MIRROR_PROBE_TIMEOUT` 覆盖；pip同样支持 `PIP_FALLBACK_INDEXES`。探测通过不保证包下载/求解成功。全部镜像失败时检查服务器DNS/代理/防火墙或离线渠道。core版本与GPU验收不变。

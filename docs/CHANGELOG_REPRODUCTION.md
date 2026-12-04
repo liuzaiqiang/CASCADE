@@ -60,3 +60,6 @@ NumPy 1.24.4兼容MedPy 0.5.1；Conda预编译数值/医学依赖共同求解，
 
 ## 国内镜像优先
 Conda/PyPI改清华镜像，PyTorch精确cu113 wheel优先上海交大、南京大学备用，官方源显式启用；支持本地wheelhouse、关闭Conda notices并限制重试。不改变依赖版本和验收逻辑。
+
+## 修复社区镜像terms.json超时
+安装进程禁用外部Conda插件，使用内置classic求解器；南大/中科大/清华repodata探测及实际安装失败切换，普通pip依赖支持国内备用镜像。失败不删除或覆盖未知前缀，不更改核心版本和验收。

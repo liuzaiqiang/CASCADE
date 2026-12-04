@@ -8,8 +8,15 @@ export CONDA_ENV_PREFIX="${CONDA_ENV_PREFIX:-}"
 export INSTALL_GPU="${INSTALL_GPU:-0}"
 # Explicit opt-in repair of an existing environment created by this installer.
 export CASCADE_REPAIR="${CASCADE_REPAIR:-0}"
-export CONDA_CHANNEL="${CONDA_CHANNEL:-https://mirrors.tuna.tsinghua.edu.cn/anaconda/cloud/conda-forge}"
+# Community conda-forge mirrors only; bypass unrelated external plugin hooks.
+# Disabling plugins requires the built-in classic solver (libmamba is a plugin).
+export CONDA_NO_PLUGINS=true
+export CONDA_SOLVER=classic
+export CONDA_CHANNEL="${CONDA_CHANNEL:-https://mirrors.nju.edu.cn/anaconda/cloud/conda-forge}"
+export CONDA_FALLBACK_CHANNELS="${CONDA_FALLBACK_CHANNELS-https://mirrors.ustc.edu.cn/anaconda/cloud/conda-forge https://mirrors.tuna.tsinghua.edu.cn/anaconda/cloud/conda-forge}"
+export MIRROR_PROBE_TIMEOUT="${MIRROR_PROBE_TIMEOUT:-12}"
 export PIP_INDEX="${PIP_INDEX:-https://pypi.tuna.tsinghua.edu.cn/simple}"
+export PIP_FALLBACK_INDEXES="${PIP_FALLBACK_INDEXES-https://mirrors.aliyun.com/pypi/simple https://mirrors.ustc.edu.cn/pypi/simple}"
 # Legacy CUDA wheel mirrors: try domestic sources sequentially, never change the pinned versions.
 export TORCH_INDEX="${TORCH_INDEX:-https://mirror.sjtu.edu.cn/pytorch-wheels/cu113/}"
 export TORCH_FALLBACK_INDEX="${TORCH_FALLBACK_INDEX-https://mirrors.nju.edu.cn/pytorch/whl/cu113/}"
@@ -79,19 +86,57 @@ if [[ -e "$CONDA_ENV_PREFIX" || -L "$CONDA_ENV_PREFIX" ]]; then
         echo '[INFO] Existing environment: validate only; no package changes. If failed, use a new prefix or CASCADE_REPAIR=1 for installer-managed environments.'
     fi
 fi
+# HEAD probes target actual package metadata, not terms.json. A failed probe
+# skips that mirror; the actual Conda transaction remains the decisive test.
+probe_mirror() {
+    local url="$1"
+    if ! command -v curl >/dev/null 2>&1; then
+        echo '[WARN] curl unavailable; actual package transaction will test mirror.' >&2
+        return 0
+    fi
+    curl -fsSLI --connect-timeout 5 --max-time "$MIRROR_PROBE_TIMEOUT" "$url" >/dev/null
+}
 if [[ "$NEEDS_INSTALL" == 1 ]]; then
     STEP=02_conda_dependencies
     echo "[STEP] $STEP"
-    printf "CONDA_CHANNEL=%s\n" "$CONDA_CHANNEL"
-    # MedPy 0.5.1 Linux cp38 compiled package requires NumPy>=1.24 / SciPy>=1.10.
-    # All four native packages solved together from one channel, no Boost/C++ build on host.
+    printf 'CONDA_NO_PLUGINS=%s CONDA_SOLVER=%s\n' "$CONDA_NO_PLUGINS" "$CONDA_SOLVER"
     specs=(python=3.8.20 pip numpy=1.24.4 scipy=1.10.1 simpleitk=2.3.1 medpy=0.5.1)
-    if [[ -f "$MARKER" ]]; then
-        conda install -y -p "$CONDA_ENV_PREFIX" --override-channels -c "$CONDA_CHANNEL" --strict-channel-priority "${specs[@]}"
-    else
-        conda create -y -p "$CONDA_ENV_PREFIX" --override-channels -c "$CONDA_CHANNEL" --strict-channel-priority "${specs[@]}"
-        printf 'cascade-cu113\n' > "$MARKER"
+    read -r -a fallback_channels <<< "$CONDA_FALLBACK_CHANNELS"
+    channels=("$CONDA_CHANNEL" "${fallback_channels[@]}")
+    conda_ok=0
+    for channel in "${channels[@]}"; do
+        [[ -n "$channel" ]] || continue
+        channel="${channel%/}"
+        printf '[CONDA PROBE] %s\n' "$channel"
+        if ! probe_mirror "$channel/linux-64/repodata.json" || ! probe_mirror "$channel/noarch/repodata.json"; then
+            printf '[WARN] Conda mirror probe failed: %s\n' "$channel" >&2
+            continue
+        fi
+        printf '[CONDA INSTALL] %s\n' "$channel"
+        if [[ -f "$MARKER" ]]; then
+            if conda install -y -p "$CONDA_ENV_PREFIX" --solver classic --override-channels -c "$channel" --strict-channel-priority "${specs[@]}"; then
+                conda_ok=1
+                break
+            fi
+        else
+            if conda create -y -p "$CONDA_ENV_PREFIX" --solver classic --override-channels -c "$channel" --strict-channel-priority "${specs[@]}"; then
+                printf 'cascade-cu113\n' > "$MARKER"
+                conda_ok=1
+                break
+            fi
+            # Never overwrite or remove a partially created unmarked prefix.
+            if [[ -e "$CONDA_ENV_PREFIX" || -L "$CONDA_ENV_PREFIX" ]]; then
+                echo '[ERROR] Failed creation left a prefix; choose a fresh prefix after inspecting it.' >&2
+                exit 2
+            fi
+        fi
+        printf '[WARN] Conda transaction failed: %s\n' "$channel" >&2
+    done
+    if [[ "$conda_ok" != 1 ]]; then
+        echo '[ERROR] No configured Conda mirror completed the pinned environment transaction. Inspect probe/solver errors above; check server network/proxy or supply a reachable channel.' >&2
+        exit 2
     fi
+    printf '[CONDA SUCCESS] %s\n' "$channel"
 fi
 set +u
 conda activate "$CONDA_ENV_PREFIX"
@@ -99,10 +144,27 @@ set -u
 [[ "$(realpath "$CONDA_PREFIX")" == "$CONDA_ENV_PREFIX" ]]
 unset PYTHONPATH PYTHONHOME PIP_EXTRA_INDEX_URL PIP_FIND_LINKS PIP_NO_INDEX PIP_CONSTRAINT PIP_REQUIREMENT
 export PYTHONNOUSERSITE=1 MPLBACKEND=Agg PIP_CONFIG_FILE=/dev/null PIP_INDEX_URL="$PIP_INDEX" PIP_DEFAULT_TIMEOUT=120 PIP_RETRIES=5
+pip_install_mirrors() {
+    local source
+    local -a fallback_indexes
+    read -r -a fallback_indexes <<< "$PIP_FALLBACK_INDEXES"
+    for source in "$PIP_INDEX" "${fallback_indexes[@]}"; do
+        [[ -n "$source" ]] || continue
+        printf '[PIP INSTALL] %s\n' "$source"
+        if python -m pip install --index-url "$source" --timeout 45 --retries 2 "$@"; then
+            PIP_INDEX="$source"
+            export PIP_INDEX_URL="$source"
+            return 0
+        fi
+        printf '[WARN] pip mirror failed: %s\n' "$source" >&2
+    done
+    echo '[ERROR] All configured PyPI mirrors failed.' >&2
+    return 2
+}
 if [[ "$NEEDS_INSTALL" == 1 ]]; then
     STEP=03_bootstrap
     echo "[STEP] $STEP"
-    python -m pip install pip==23.3.2 setuptools==69.5.1 wheel==0.43.0
+    pip_install_mirrors pip==23.3.2 setuptools==69.5.1 wheel==0.43.0
     STEP=04_pytorch
     echo "[STEP] $STEP"
     torch_specs=('torch==1.11.0+cu113' 'torchvision==0.12.0+cu113')
@@ -143,7 +205,7 @@ if [[ "$NEEDS_INSTALL" == 1 ]]; then
         python -m pip install --no-deps --no-index --only-binary=mmcv-full --find-links "$MMCV_WHEELS" mmcv-full==1.6.2
     fi
     # Torch/MMCV already installed from exact wheel sources; resolve remaining dependencies via domestic PyPI.
-    python -m pip install -c "$PROJECT_DIR/requirements-cascade-cu113.txt" -r "$PROJECT_DIR/requirements-cascade-cu113.txt"
+    pip_install_mirrors -c "$PROJECT_DIR/requirements-cascade-cu113.txt" -r "$PROJECT_DIR/requirements-cascade-cu113.txt"
     # Downloads are reproducible from package sources; remove duplicate large wheels after installation succeeds.
     rm -f -- "$torch_wheel_dir"/*.whl
     rmdir "$torch_wheel_dir"

@@ -14,7 +14,7 @@ SMOKE_TEST=1 bash sh/start_train_synapse.sh
 # 仅当验收通过之后才执行：
 bash sh/start_train_synapse.sh
 # 最终测试：
-CHECKPOINT=/actual/run/epoch_087_dice_81.2345_hd95_19.1234.pth SAVE_PNG=1 bash sh/start_test_synapse.sh
+CHECKPOINT=/actual/run/epoch_087_dice_81.23_hd95_19.12.pth SAVE_PNG=1 bash sh/start_test_synapse.sh
 DATASET_NAME=ColonDB bash sh/start_train_polyp.sh
 DATASET_NAME=ColonDB CHECKPOINT=/actual/run/PolypPVT-CASCADE.pth bash sh/start_test_polyp.sh
 bash sh/start_train_acdc.sh
@@ -104,3 +104,29 @@ grep 'FILE_LOAD_' logs/<RUN_ID>.log
 cat model_pth/<实际实验目录>/file_loads.jsonl
 ```
 本次覆盖正式训练和独立测试的数据/权重读取入口，不要求所有离线数据预处理、安装或第三方库内部文件读取逐一打点。
+
+
+## 2026-12-04 更新：权重筛选与末轮权重
+以下新增规则覆盖本文前面的旧Top-N、空掩膜和安装说明；仅CASCADE分支，不改变EMCAD。
+
+- `SELECTION_METRIC=dice`（默认）按评价集Dice最大化；`loss` 按训练epoch样本加权平均Loss最小化（不是最后一个batch，也不是测试Loss）。Polyp平均包含三个尺度的优化步骤。独立验证集仍每轮评价。Synapse每轮仍在12例仅计算Dice，入榜候选才重新运行完整指标。Loss模式忽略测试Dice门槛，避免测试数据筛选候选；若Loss持续严格下降，可能每轮都触发完整评价，这是实时Top-N定义的必然代价。
+- `SAVE_LAST=1` 默认保存最终轮次的 `last.pth`，0禁用；它是额外独立权重，不计入Top-N数量。原作者三类入口都保存最终轮次（Polyp原本每轮覆盖last）；当前按用户要求规范文件名。Top-N开启保留最多N个候选，另可有last；关闭仅保存best及可选last。ACDC/Polyp没有Top-N。
+- 文件名固定两位小数，例如 `epoch_210_dice_84.23_hd95_18.45.pth`，实际排序使用未舍入浮点数据，manifest记录rank_loss、rank_dice、selection_metric与实际选择划分。
+- 恢复作者utils/utils.py的空GT特殊口径：预测非空且GT空为Dice=1、HD95=0；预测为空（含两者皆空）为Dice=0、HD95=0。与通用医学评价定义不同，不可将此口径与其他模型的标准定义直接混合比较。历史结果不重算。
+- Dice模式的12例是用于模型选择的评价集，不能称为独立无偏测试。Loss模式只由训练Loss排名；仍不得观察测试结果后调整配置。
+
+```bash
+# 安装独立环境：自动识别Conda base，也可显式设置两个路径
+bash sh/install_cascade.sh
+CONDA_BASE=/root/miniconda3 CONDA_ENV_PREFIX=/root/miniconda3/envs/cascade_custom bash sh/install_cascade.sh
+# 只启动有限步数冒烟（实际CUDA及真实数据需在服务器验证）
+SMOKE_TEST=1 MAX_TRAIN_BATCHES=2 MAX_VALID_CASES=1 BATCH_SIZE=2 bash sh/start_train_synapse.sh
+# 用冒烟权重测试严格加载和导出；输出隔离，不能作为论文指标
+SMOKE_TEST=1 MAX_TEST_CASES=1 SAVE_PNG=1 CHECKPOINT=/actual/smoke/run/last.pth bash sh/start_test_synapse.sh
+# 待真实验收后使用以下正式入口
+MODEL_VARIANT=PVT-CASCADE SELECTION_METRIC=dice SYNAPSE_TOPK_SIZE=5 SYNAPSE_TOPK_DICE_THRESHOLD=80 SAVE_LAST=0 bash sh/start_train_synapse.sh
+MODEL_VARIANT=TransCASCADE SELECTION_METRIC=loss SYNAPSE_TOPK_SIZE=5 SAVE_LAST=1 bash sh/start_train_synapse.sh
+SELECTION_METRIC=loss SAVE_LAST=1 bash sh/start_train_acdc.sh
+DATASET_NAME=ColonDB SELECTION_METRIC=dice SAVE_LAST=1 bash sh/start_train_polyp.sh
+SELECTION_METRIC=loss SYNAPSE_TOPK_SIZE=5 bash sh/run_seed_queue.sh synapse 2222 2222 2222
+```

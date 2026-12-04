@@ -13,5 +13,5 @@ MODEL_OUTPUT_ROOT = PROJECT_ROOT / 'model_pth'
 # 共享目录仅存放输入资产；本次训练生成的权重和配置保持在各模型项目内部。
 SYNAPSE_ROOT = DATA_ROOT / "Synapse"
 ACDC_ROOT = DATA_ROOT / "ACDC"
-POLYP_ROOT = DATA_ROOT / "polyp" / "target"
+POLYP_ROOT = DATA_ROOT / "polyp" / "cascade_polyp_target"
 PVT_WEIGHT = PRETRAINED_ROOT / "pvt" / "pvt_v2_b2.pth"

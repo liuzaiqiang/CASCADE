@@ -125,7 +125,8 @@ iter_num = 0
 Loss = []
 Test_Accuracy = []
 
-Best_dcs = 0.8
+Best_dcs = -1.0  # 保存首个有效验证结果；0.8仅为原作者参考门槛
+best_epoch = None
 
 logging.basicConfig(filename=snapshot_path + "/log.txt", level=logging.INFO,
                         format='[%(asctime)s.%(msecs)03d] %(message)s', datefmt='%H:%M:%S')
@@ -216,12 +217,18 @@ for epoch in iterator:
     
     avg_dcs = val()
         
+    if not np.isfinite(avg_dcs) or not 0 <= avg_dcs <= 1:
+        raise ValueError('Invalid ACDC validation Dice: {}'.format(avg_dcs))
     if avg_dcs > Best_dcs:
         save_model_path = os.path.join(snapshot_path, 'best.pth')
-        torch.save(net.state_dict(), save_model_path)
-        logging.info("save model to {}".format(save_model_path))
-
-        Best_dcs = max(Best_dcs, avg_dcs)
+        from utils.polyp_candidate_selection import atomic_checkpoint
+        atomic_checkpoint(lambda path: torch.save(net.state_dict(), path), save_model_path)
+        Best_dcs = float(avg_dcs)
+        best_epoch = epoch + 1
+        logging.info('ACDC_BEST epoch=%d dice=%.8f author_threshold_exceeded=%s checkpoint=%s',
+                     best_epoch, Best_dcs, Best_dcs > 0.8, save_model_path)
+        print('ACDC_BEST epoch={} dice={:.8f} author_threshold_exceeded={}'.format(
+              best_epoch, Best_dcs, Best_dcs > 0.8), flush=True)
 	
         # 不在训练中查看测试集指标。
 
@@ -231,5 +238,7 @@ for epoch in iterator:
             save_model_path = os.path.join(snapshot_path, 'last.pth')
             torch.save(net.state_dict(), save_model_path)
             logging.info("save model to {}".format(save_model_path))
+        logging.info('ACDC_FINAL_BEST epoch=%s dice=%.8f author_threshold_exceeded=%s',
+                     best_epoch, Best_dcs, Best_dcs > 0.8)
         iterator.close()
         break

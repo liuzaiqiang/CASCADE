@@ -53,7 +53,7 @@ conda activate cascade
 默认后台安装，保留独立安装日志、PID、最终退出码、pip-freeze与conda-explicit。原作者明确要求Python 3.8、PyTorch 1.11.0、torchvision 0.12.0，requirements指定cu113。其他版本为兼容性选型，实际安装与模型运行尚未验证。默认不覆盖同名环境，不修改base或EMCAD。可用CONDA_BASE、CONDA_CHANNEL、PIP_INDEX、TORCH_INDEX、MMCV_WHEELS覆盖下载配置。Python 3.8已经停止官方维护，本环境仅供历史模型复现。
 
 ## Synapse在线Top-N与只读评价
-参考EMCAD 49ad12e 的trainer.py、utils/synapse_candidate_selection.py。仅Synapse启用，ACDC/Polyp原流程不变。每轮训练后完整12例Dice，符合门槛且能入榜才重新完整12例计算Dice/HD95/IoU/ASSD。排序只看基础Dice，平分不挤掉已满榜单的旧候选。默认开启、N=6、阈值0%（不套用EMCAD的84.10%）。开启时仅保存Top-N文件；关闭时仅严格刷新best.pth，不再额外保存周期权重，与参考模式一致。历史CSV/JSONL保留已淘汰候选；manifest是当前榜单。HD95以网格单位记录，空表面未定义距离为nan，JSON为null，不伪造0。冒烟模式关闭Top-N。所有评价通过eval/no_grad与参数版本、梯度、buffer检查；未使用optimizer、未反向、未重载权重。评价集参与选权重，不是独立盲测。
+参考EMCAD 49ad12e 的trainer.py、utils/synapse_candidate_selection.py。仅Synapse启用，ACDC不使用该榜单；Polyp使用独立Top-N榜单。每轮训练后完整12例Dice，符合门槛且能入榜才重新完整12例计算Dice/HD95/IoU/ASSD。排序只看基础Dice，平分不挤掉已满榜单的旧候选。默认开启、N=6、阈值0%（不套用EMCAD的84.10%）。开启时仅保存Top-N文件；关闭时仅严格刷新best.pth，不再额外保存周期权重，与参考模式一致。历史CSV/JSONL保留已淘汰候选；manifest是当前榜单。HD95以网格单位记录，空表面未定义距离为nan，JSON为null，不伪造0。冒烟模式关闭Top-N。所有评价通过eval/no_grad与参数版本、梯度、buffer检查；未使用optimizer、未反向、未重载权重。评价集参与选权重，不是独立盲测。
 ```bash
 SYNAPSE_TOPK_ENABLED=1 SYNAPSE_TOPK_SIZE=6 SYNAPSE_TOPK_DICE_THRESHOLD=0.0 bash sh/start_train_synapse.sh
 SYNAPSE_TOPK_ENABLED=0 bash sh/start_train_synapse.sh
@@ -64,7 +64,7 @@ CONDA_BASE= CONDA_ENV_PREFIX= bash sh/start_train_synapse.sh
 六个训练/测试入口顶部均提供可修改的Conda路径默认值（/home/mlf/anaconda3及其envs/cascade），launch.sh执行真正激活；外部变量优先。安装脚本仍用于创建新环境，不强制激活待创建环境。
 
 ## 同模型多种子连续训练
-参考EMCAD sh/run_seed_queue.sh；CASCADE现有wrapper使用exec，不能source后直接wait，因此新增内部CASCADE_QUEUE_WAIT模式，默认单次启动行为不变。队列复用对应start_train脚本，仅逐次设置SEED，等待实际Python退出才启动下一个seed。整条队列默认nohup后台运行；默认QUEUE_MODE=train仅训练；可选train-test依次训练与独立测试，或test执行显式权重的测试队列；不按测试指标挑选种子。Synapse Top-N保持原样；ACDC、Polyp不新增Top-N。
+参考EMCAD sh/run_seed_queue.sh；CASCADE现有wrapper使用exec，不能source后直接wait，因此新增内部CASCADE_QUEUE_WAIT模式，默认单次启动行为不变。队列复用对应start_train脚本，仅逐次设置SEED，等待实际Python退出才启动下一个seed。整条队列默认nohup后台运行；默认QUEUE_MODE=train仅训练；可选train-test依次训练与独立测试，或test执行显式权重的测试队列；不按测试指标挑选种子。Synapse Top-N保持原样；ACDC不新增Top-N；Polyp另支持历史入榜永久保留。
 
 ```bash
 bash sh/run_seed_queue.sh synapse 2222 3407 5678
@@ -109,7 +109,7 @@ cat model_pth/<实际实验目录>/file_loads.jsonl
 ## 2026-12-04 更新：权重筛选与末轮权重
 以下新增规则覆盖本文前面的旧Top-N、空掩膜和安装说明；仅CASCADE分支，不改变EMCAD。
 
-- `SAVE_LAST=1` 默认保存最终轮次的 `last.pth`，0禁用；它是额外独立权重，不计入Top-N数量。原作者三类入口都保存最终轮次（Polyp原本每轮覆盖last）；当前按用户要求规范文件名。Top-N开启保留最多N个候选，另可有last；关闭仅保存best及可选last。ACDC/Polyp没有Top-N。
+- `SAVE_LAST=1` 默认保存最终轮次的 `last.pth`，0禁用；它是额外独立权重，不计入Top-N数量。原作者三类入口都保存最终轮次（Polyp原本每轮覆盖last）；当前按用户要求规范文件名。Top-N开启保留最多N个候选，另可有last；关闭仅保存best及可选last。ACDC没有Top-N；Polyp的Top-N与全局best独立。
 - 文件名固定两位小数，例如 `epoch_210_dice_84.23_hd95_18.45.pth`，实际排序使用未舍入浮点数据，manifest记录rank_dice、mean_train_loss（仅日志）与实际选择划分。
 - 恢复作者utils/utils.py的空GT特殊口径：预测非空且GT空为Dice=1、HD95=0；预测为空（含两者皆空）为Dice=0、HD95=0。与通用医学评价定义不同，不可将此口径与其他模型的标准定义直接混合比较。历史结果不重算。
 
@@ -127,7 +127,7 @@ SMOKE_TEST=1 MAX_TEST_CASES=1 SAVE_PNG=1 CHECKPOINT=/actual/smoke/run/last.pth b
 
 ## 当前生效：严格复现作者的默认协议（覆盖此前历史说明）
 - Synapse、ACDC默认TransCASCADE，显式MODEL_VARIANT=PVT-CASCADE可复现论文另一变体；224输入，batch 24/12，150轮，AdamW 1e-4。
-- Synapse原18/12协议，关闭Top-N时按作者Dice >= best覆盖best.pth；用户指定的Top-N仍默认开启、只按Dice排名。ACDC原作者验证Dice严格超过0.8初始门槛或历史best才保存best.pth。未达到门槛时无best是预期行为。
+- Synapse原18/12协议，关闭Top-N时按作者Dice >= best覆盖best.pth；用户指定的Top-N仍默认开启、只按Dice排名。ACDC从首个有效验证Dice开始保存best.pth，之后仅严格刷新历史最高值；0.8只记录是否超过原作者参考门槛。
 - Polyp默认paper，使用官方cascade_polyp_TrainDataset全量联合训练，不划独立val；每轮按作者顺序在5个cascade_polyp_TestDataset计算逐图Soft Dice（四位小数），按图像数加权，严格超过历史best（初值0）保存PolypPVT-CASCADE.pth及当轮历史best。训练后统一用该best测试5个数据集，计算Hard Dice/IoU。不得将此结果称为独立盲测。
 - 仍可显式POLYP_PROTOCOL=internal进行非论文单数据集独立对照；不得混报两种协议。旧paper固定末轮或独立val的权重不得用于当前作者协议测试，需重训。
 - Loss仅用于训练与日志，不用于选择权重。SAVE_LAST保留用户要求的末轮独立权重；不替代Best。
@@ -153,3 +153,9 @@ Polyp作者预处理包：https://drive.google.com/file/d/1pFxb9NbM8mj_rlSawTlcX
 
 ### CASCADE 专用 Polyp 内部划分目录
 `POLYP_PROTOCOL=internal` 默认读取项目根上四级的 `data/polyp/cascade_polyp_target/<DATASET_NAME>/{train,val,test}/{images,masks}`。不再默认读取其他模型共享的 `data/polyp/target`；`POLYP_ROOT` 仍支持显式覆盖。作者默认 paper 协议现读取 `data/polyp/cascade_polyp_TrainDataset` 和 `data/polyp/cascade_polyp_TestDataset`；下载官方数据包后，将原始两个目录重命名或复制为上述专用目录，内部结构保持不变。请在服务器上准备 CASCADE 专用划分，不要直接移动其他模型仍在使用的数据目录。
+
+## Polyp Top-N与ACDC低于原作者门槛时的Best保存
+- Polyp训练脚本顶部可配置 `POLYP_TOPK_ENABLED=1`、`POLYP_TOPK_SIZE=6`、`POLYP_TOPK_DICE_THRESHOLD=0.0`。门槛单位为百分数，达到门槛且榜单未满或严格超过末位才入榜；同分早轮优先。只按现有加权Soft Dice排名，Loss仅记录，不新增推理。
+- 每次入榜在实验权重根保存 `epoch_XXX_dice_XX.XX.pth`，淘汰只移出当前榜单，绝不删除权重。`polyp_topk_manifest.json`为当前榜单，`polyp_topk_history.jsonl`为所有入榜事件，`polyp_epoch_metrics.jsonl`记录每轮总体与各数据集Soft Dice、图像数、Loss和是否入榜。N不是磁盘保留文件总数。
+- 原作者全局 `PolypPVT-CASCADE.pth` 与每次刷新best历史权重仍独立保存，即使Top-N门槛过高导致榜单为空。队列默认始终使用全局best；不得按Hard Dice重新选权重。显式诊断历史Top-N权重时可运行 `CHECKPOINT=/absolute/run/epoch_010_dice_85.00.pth bash sh/start_test_polyp.sh --allow_candidate_checkpoint`，结果不是原作者全局best的报告。
+- ACDC首次有效验证即保存best，后续严格超过才覆盖；0.8仅日志参考，不阻止低于门槛的最优权重保存。仍不在训练中读取测试集，SAVE_LAST独立。

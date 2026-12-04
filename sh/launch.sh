@@ -118,8 +118,9 @@ case "$FAMILY" in
       if [[ -n "${PAPER_TRAIN_PATH:-}" ]]; then ARGS+=(--train_path "$PAPER_TRAIN_PATH"); fi
       if [[ -n "${PAPER_VAL_PATH:-}" ]]; then echo "Paper protocol does not use independent validation" >&2; exit 2; fi
     else
-      ARGS=(--train_path "$POLYP_ROOT/$DATASET_NAME/train" --val_path "$POLYP_ROOT/$DATASET_NAME/val")
+      ARGS=(--polyp_protocol internal --train_path "$POLYP_ROOT/$DATASET_NAME/train" --val_path "$POLYP_ROOT/$DATASET_NAME/val")
     fi
+    ARGS+=(--polyp_topk_enabled "${POLYP_TOPK_ENABLED:-1}" --polyp_topk_size "${POLYP_TOPK_SIZE:-6}" --polyp_topk_dice_threshold "${POLYP_TOPK_DICE_THRESHOLD:-0.0}")
   else
     ENTRY=test_polyp.py
     COMMON=(--dataset_name "$DATASET_NAME" --testsize "$IMG_SIZE" --data_root "$POLYP_ROOT")

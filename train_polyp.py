@@ -15,6 +15,7 @@ import matplotlib.pyplot as plt
 from lib.networks import PVT_CASCADE
 from utils.dataloader import get_loader, test_dataset
 from utils.utils import clip_gradient, adjust_lr, AvgMeter
+from utils.polyp_candidate_selection import PolypTopN, validate_polyp_topk, atomic_checkpoint
 
         
 def structure_loss(pred, mask):
@@ -135,23 +136,36 @@ def train(train_loader, model, optimizer, epoch, test_path, model_name = 'PVT-CA
     if (epoch + 1) % 1 == 0:
         total_dice = 0
         total_images = 0
+        dataset_metrics = {}
         datasets = ['CVC-300', 'CVC-ClinicDB', 'Kvasir', 'CVC-ColonDB', 'ETIS-LaribPolypDB'] if opt.polyp_protocol == 'paper' else ['validation']
         for dataset in datasets:
             dataset_dice, n_images = test(model, test_path, dataset)
             total_dice += (n_images*dataset_dice)
             total_images += n_images
+            dataset_metrics[dataset] = {'soft_dice': float(dataset_dice), 'count': int(n_images)}
             logging.info('epoch: {}, dataset: {}, dice: {}'.format(epoch, dataset, dataset_dice))
             print(dataset, ': ', dataset_dice)
             dict_plot[dataset].append(dataset_dice)
         meandice = total_dice/total_images
+        if not np.isfinite(meandice) or not 0 <= meandice <= 1:
+            raise ValueError('Invalid Polyp selection Dice: {}'.format(meandice))
         dict_plot['test'].append(meandice)
         print('Selection mean soft Dice ({}): {}'.format(opt.selection_split, meandice))
         logging.info('Selection mean soft Dice (%s): %s', opt.selection_split, meandice)
         if meandice > best:
             logging.info('New best Dice epoch=%d val_dice=%.8f train_loss=%.8f', epoch, meandice, epoch_loss)
             best = max(best, meandice)
-            torch.save(model.state_dict(), save_path + '' + model_name + '.pth')
+            atomic_checkpoint(lambda path: torch.save(model.state_dict(), path), os.path.join(save_path, model_name + '.pth'))
             torch.save(model.state_dict(), save_path +str(epoch)+ '' + model_name + '-best.pth')
+        # Top-N仅额外记录训练轨迹；不影响原作者全局best及最终测试，不重复推理。
+        if polyp_topn is not None:
+            event = polyp_topn.observe(epoch, meandice, epoch_loss, dataset_metrics,
+                                       lambda path: torch.save(model.state_dict(), path))
+            if event is not None:
+                message = 'POLYP_TOPN_ENTER epoch={} dice={:.8f} rank={} checkpoint={} evicted_but_retained={}'.format(
+                    epoch, meandice, event['rank_on_entry'], event['checkpoint'], event['evicted_checkpoints'])
+                print(message, flush=True)
+                logging.info(message)
     
 if __name__ == '__main__':
     dict_plot = {name: [] for name in ['validation', 'test', 'CVC-300', 'CVC-ClinicDB', 'Kvasir', 'CVC-ColonDB', 'ETIS-LaribPolypDB']}
@@ -206,7 +220,11 @@ if __name__ == '__main__':
     parser.add_argument('--save_last', type=int, choices=[0, 1], default=1)
     parser.add_argument('--polyp_protocol', choices=['internal', 'paper'], default='paper')
     parser.add_argument('--paper_root', default=None, help='Author polyp root containing cascade_polyp_TrainDataset and cascade_polyp_TestDataset')
+    parser.add_argument('--polyp_topk_enabled', type=int, choices=[0, 1], default=1)
+    parser.add_argument('--polyp_topk_size', type=int, default=6)
+    parser.add_argument('--polyp_topk_dice_threshold', type=float, default=0.0, help='minimum selection Dice in percent [0,100]')
     opt = parser.parse_args()
+    validate_polyp_topk(opt.polyp_topk_enabled, opt.polyp_topk_size, opt.polyp_topk_dice_threshold)
     from pathlib import Path
     from lib.project_paths import DATA_ROOT
     from lib.polyp_protocol import PAPER_DATASET, inspect_paper_protocol
@@ -252,6 +270,10 @@ if __name__ == '__main__':
     model.cuda()
     
     best = 0.0 if opt.polyp_protocol == 'paper' else -1.0
+    polyp_topn = (PolypTopN(opt.train_save, opt.polyp_topk_size, opt.polyp_topk_dice_threshold, opt.selection_split)
+                  if opt.polyp_topk_enabled else None)
+    print('POLYP_TOPN enabled={} N={} threshold_percent={} retain_evicted=True'.format(
+          opt.polyp_topk_enabled, opt.polyp_topk_size, opt.polyp_topk_dice_threshold), flush=True)
 
     params = model.parameters()
 

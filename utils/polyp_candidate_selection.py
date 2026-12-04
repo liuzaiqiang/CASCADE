@@ -1,0 +1,89 @@
+"""Polyp在线Top-N：复用Synapse的Dice排序，历史入榜权重永久保留。"""
+import json
+import math
+import os
+from pathlib import Path
+
+from utils.synapse_candidate_selection import add_topk_entry, should_enter_topk
+
+
+def validate_polyp_topk(enabled, size, threshold):
+    if enabled not in (0, 1):
+        raise ValueError("polyp_topk_enabled must be 0 or 1")
+    if not isinstance(size, int) or size < 1:
+        raise ValueError("polyp_topk_size must be positive")
+    if not math.isfinite(threshold) or not 0 <= threshold <= 100:
+        raise ValueError("polyp_topk_dice_threshold must be in [0,100]")
+
+
+def atomic_checkpoint(save, path):
+    """save(path)写同目录临时文件，成功后原子替换；失败不破坏已有权重。"""
+    path = Path(path)
+    tmp = path.with_name("." + path.name + ".tmp")
+    try:
+        save(str(tmp))
+        os.replace(str(tmp), str(path))
+    finally:
+        if tmp.exists():
+            tmp.unlink()
+
+
+class PolypTopN:
+    def __init__(self, root, size, threshold, selection_split):
+        validate_polyp_topk(1, size, threshold)
+        self.root = Path(root)
+        self.size = size
+        self.threshold = threshold
+        self.selection_split = selection_split
+        self.board = []
+        self.write_manifest()
+
+    def write_manifest(self):
+        path = self.root / "polyp_topk_manifest.json"
+        tmp = path.with_suffix(".json.tmp")
+        payload = {"size": self.size, "dice_threshold_percent": self.threshold,
+                   "ranking_metric": "sample_weighted_soft_dice",
+                   "selection_split": self.selection_split,
+                   "retain_evicted_checkpoints": True, "entries": self.board}
+        tmp.write_text(json.dumps(payload, ensure_ascii=False, indent=2, allow_nan=False), encoding="utf-8")
+        os.replace(str(tmp), str(path))
+
+    def append(self, filename, row):
+        with (self.root / filename).open("a", encoding="utf-8") as stream:
+            stream.write(json.dumps(row, ensure_ascii=False, allow_nan=False) + "\n")
+            stream.flush()
+
+    def observe(self, epoch, dice, train_loss, dataset_metrics, save):
+        dice = float(dice)
+        if epoch < 1 or not math.isfinite(dice) or not 0 <= dice <= 1:
+            raise ValueError("Invalid Polyp epoch or selection Dice")
+        row = {"epoch": int(epoch), "rank_dice": dice,
+               "mean_train_loss": float(train_loss) if math.isfinite(train_loss) else None,
+               "selection_split": self.selection_split,
+               "dataset_metrics": dataset_metrics}
+        admitted = should_enter_topk(dice, self.board, self.size, self.threshold)
+        if not admitted:
+            self.append("polyp_epoch_metrics.jsonl", dict(row, admitted=False))
+            return None
+        name = "epoch_{:03d}_dice_{:.2f}.pth".format(epoch, dice * 100)
+        entry = dict(row, checkpoint=name)
+        if (self.root / name).exists():
+            raise FileExistsError(str(self.root / name))
+        new_board, evicted = add_topk_entry(self.board, entry, self.size)
+        atomic_checkpoint(save, self.root / name)
+        event = dict(entry, rank_on_entry=new_board.index(entry) + 1,
+                     evicted_checkpoints=[item["checkpoint"] for item in evicted])
+        self.append("polyp_topk_history.jsonl", event)
+        self.board = new_board
+        self.write_manifest()
+        self.append("polyp_epoch_metrics.jsonl", dict(event, admitted=True))
+        return event
+
+
+def is_archived_candidate(path):
+    path = Path(path)
+    history = path.parent / "polyp_topk_history.jsonl"
+    if not history.is_file() or not path.is_file():
+        return False
+    with history.open(encoding="utf-8") as stream:
+        return any(json.loads(line).get("checkpoint") == path.name for line in stream if line.strip())

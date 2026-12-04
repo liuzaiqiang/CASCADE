@@ -19,6 +19,7 @@ class ACDCTopNTests(unittest.TestCase):
                 best = dice
             if top is not None:
                 top.observe(epoch, dice, .5, {"valid": {"mean_dice": dice, "count": 182}}, save)
+                self.assertLessEqual(len(list(root.glob("epoch_*.pth"))), top.size)
         return top
 
     def test_all_below_threshold(self):
@@ -33,11 +34,18 @@ class ACDCTopNTests(unittest.TestCase):
     def test_threshold_and_history(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
+            (root / "last.pth").write_bytes(b"last")
             top = self.run_scores(root, [.79, .80, .82, .85, .82])
             self.assertEqual([r["epoch"] for r in top.board], [4, 3])
             self.assertEqual((root / "best.pth").read_text(), "4")
-            self.assertTrue((root / "epoch_002_dice_80.00.pth").is_file())
-            self.assertEqual(len(list(root.glob("epoch_*.pth"))), 3)
+            self.assertFalse((root / "epoch_002_dice_80.00.pth").exists())
+            self.assertEqual({p.name for p in root.glob("epoch_*.pth")}, {r["checkpoint"] for r in top.board})
+            self.assertEqual((root / "last.pth").read_bytes(), b"last")
+            history = [json.loads(line) for line in (root / "acdc_topk_history.jsonl").read_text().splitlines()]
+            self.assertEqual([r["epoch"] for r in history], [2, 3, 4])
+            manifest = json.loads((root / "acdc_topk_manifest.json").read_text())
+            self.assertFalse(manifest["retain_evicted_checkpoints"])
+            self.assertEqual(len((root / "acdc_epoch_metrics.jsonl").read_text().splitlines()), 5)
 
     def test_disabled(self):
         with tempfile.TemporaryDirectory() as tmp:

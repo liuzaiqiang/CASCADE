@@ -64,7 +64,7 @@ CONDA_BASE= CONDA_ENV_PREFIX= bash sh/start_train_synapse.sh
 六个训练/测试入口顶部均提供可修改的Conda路径默认值（/home/mlf/anaconda3及其envs/cascade），launch.sh执行真正激活；外部变量优先。安装脚本仍用于创建新环境，不强制激活待创建环境。
 
 ## 同模型多种子连续训练
-参考EMCAD sh/run_seed_queue.sh；CASCADE现有wrapper使用exec，不能source后直接wait，因此新增内部CASCADE_QUEUE_WAIT模式，默认单次启动行为不变。队列复用对应start_train脚本，仅逐次设置SEED，等待实际Python退出才启动下一个seed。整条队列默认nohup后台运行；默认QUEUE_MODE=train仅训练；可选train-test依次训练与独立测试，或test执行显式权重的测试队列；不按测试指标挑选种子。Synapse Top-N保持原样；ACDC保留历史入榜权重；Polyp仅保留当前榜单权重及历史指标。
+参考EMCAD sh/run_seed_queue.sh；CASCADE现有wrapper使用exec，不能source后直接wait，因此新增内部CASCADE_QUEUE_WAIT模式，默认单次启动行为不变。队列复用对应start_train脚本，仅逐次设置SEED，等待实际Python退出才启动下一个seed。整条队列默认nohup后台运行；默认QUEUE_MODE=train仅训练；可选train-test依次训练与独立测试，或test执行显式权重的测试队列；不按测试指标挑选种子。Synapse Top-N保持原样；ACDC、Polyp均仅保留当前榜单权重及历史指标。
 
 ```bash
 bash sh/run_seed_queue.sh synapse 2222 3407 5678
@@ -109,7 +109,7 @@ cat model_pth/<实际实验目录>/file_loads.jsonl
 ## 2026-12-04 更新：权重筛选与末轮权重
 以下新增规则覆盖本文前面的旧Top-N、空掩膜和安装说明；仅CASCADE分支，不改变EMCAD。
 
-- `SAVE_LAST=1` 默认保存最终轮次的 `last.pth`，0禁用；它是额外独立权重，不计入Top-N数量。原作者三类入口都保存最终轮次（Polyp原本每轮覆盖last）；当前按用户要求规范文件名。Top-N开启保留最多N个候选，另可有last；关闭仅保存best及可选last。ACDC和Polyp的Top-N均与全局best独立。
+- `SAVE_LAST=1` 默认保存最终轮次的 `last.pth`，0禁用；它是额外独立权重，不计入Top-N数量。原作者三类入口都保存最终轮次（Polyp原本每轮覆盖last）；当前按用户要求规范文件名。Top-N开启保留最多N个候选，另可有last；ACDC和Polyp另独立维护全局best。ACDC关闭Top-N时仅保存best及可选last；Polyp关闭时恢复作者历史best保存。
 - 文件名固定两位小数，例如 `epoch_210_dice_84.23_hd95_18.45.pth`，实际排序使用未舍入浮点数据，manifest记录rank_dice、mean_train_loss（仅日志）与实际选择划分。
 - 恢复作者utils/utils.py的空GT特殊口径：预测非空且GT空为Dice=1、HD95=0；预测为空（含两者皆空）为Dice=0、HD95=0。与通用医学评价定义不同，不可将此口径与其他模型的标准定义直接混合比较。历史结果不重算。
 
@@ -162,5 +162,5 @@ Polyp作者预处理包：https://drive.google.com/file/d/1pFxb9NbM8mj_rlSawTlcX
 
 ## ACDC独立Top-N与全局Best兜底
 - `sh/start_train_acdc.sh` 顶部：`ACDC_TOPK_ENABLED=1`、`ACDC_TOPK_SIZE=6`、`ACDC_TOPK_DICE_THRESHOLD=80.0`。仅按原有验证集平均Dice排名，门槛为百分数，达到门槛且榜单未满或严格超过末位才入榜；同分早轮优先。
-- 入榜保存 `epoch_XXX_dice_XX.XX.pth`；淘汰仅移出实时榜单，历史入榜权重不删除。`acdc_topk_manifest.json`、`acdc_topk_history.jsonl`、`acdc_epoch_metrics.jsonl` 分别记录当前榜单、所有入榜事件及每轮验证轨迹。
+- 入榜保存 `epoch_XXX_dice_XX.XX.pth`；淘汰时从实时榜单移除并删除对应pth，历史入榜指标继续记录。`acdc_topk_manifest.json`、`acdc_topk_history.jsonl`、`acdc_epoch_metrics.jsonl` 分别记录当前榜单、所有入榜事件及每轮验证轨迹。
 - 无论是否启用Top-N、是否达到门槛，均从首个有效验证结果开始维护全局 `best.pth`。全程低于门槛时榜单为空，仍有最高验证Dice的best.pth；SAVE_LAST独立。默认连续训练测试队列继续使用best.pth。未使用测试集选权重，不新增推理或改变网络/损失。

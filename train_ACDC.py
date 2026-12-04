@@ -136,7 +136,7 @@ best_epoch = None
 acdc_topn = (ArchivedTopN(snapshot_path, args.acdc_topk_size, args.acdc_topk_dice_threshold,
                           'valid', family='acdc', ranking_metric='validation_mean_dice')
              if args.acdc_topk_enabled else None)
-print('ACDC_TOPN enabled={} N={} threshold_percent={} retain_evicted=True'.format(
+print('ACDC_TOPN enabled={} N={} threshold_percent={} retain_evicted=False'.format(
       args.acdc_topk_enabled, args.acdc_topk_size, args.acdc_topk_dice_threshold), flush=True)
 
 logging.basicConfig(filename=snapshot_path + "/log.txt", level=logging.INFO,
@@ -245,7 +245,7 @@ for epoch in iterator:
                                   {'valid': {'mean_dice': avg_dcs, 'count': len(valloader)}},
                                   save_checkpoint)
         if event is not None:
-            message = 'ACDC_TOPN_ENTER epoch={} dice={:.8f} rank={} checkpoint={} evicted_but_retained={}'.format(
+            message = 'ACDC_TOPN_ENTER epoch={} dice={:.8f} rank={} checkpoint={} evicted_deleted={}'.format(
                 epoch + 1, avg_dcs, event['rank_on_entry'], event['checkpoint'], event['evicted_checkpoints'])
             logging.info(message)
             print(message, flush=True)

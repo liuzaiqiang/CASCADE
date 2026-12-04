@@ -29,7 +29,9 @@ def checkpoint_from_run(receipt, family):
         if Path(name).name != name:
             raise ValueError("Invalid checkpoint name in manifest")
     elif family == "polyp":
-        name = "last.pth" if config.get("checkpoint_policy") == "fixed_final_epoch" else "PolypPVT-CASCADE.pth"
+        if config.get("polyp_protocol") == "paper" and config.get("checkpoint_policy") != "author_test_soft_dice":
+            raise ValueError("Historical non-author paper policy; retrain before author-protocol queue test")
+        name = "PolypPVT-CASCADE.pth"
     else:
         name = "best.pth"
     return (root / name).resolve(strict=True)

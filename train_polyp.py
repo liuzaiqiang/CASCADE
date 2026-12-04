@@ -146,8 +146,7 @@ def train(train_loader, model, optimizer, epoch, test_path, model_name = 'PVT-CA
         print('Validation dice score: {}'.format(meandice))
         logging.info('Validation dice score: {}'.format(meandice))
         if (epoch_loss < best_loss if opt.selection_metric == 'loss' else meandice > best):
-            print('##################### Dice score improved from {} to {}'.format(best, meandice))
-            logging.info('##################### Dice score improved from {} to {}'.format(best, meandice))
+            logging.info('New best metric=%s epoch=%d val_dice=%.8f train_loss=%.8f', opt.selection_metric, epoch, meandice, epoch_loss)
             best = max(best, meandice)
             best_loss = min(best_loss, epoch_loss)
             torch.save(model.state_dict(), save_path + '' + model_name + '.pth')

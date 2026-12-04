@@ -27,7 +27,6 @@ parser = argparse.ArgumentParser()
 parser.add_argument("--batch_size", type=int, default=12, help="batch size")
 parser.add_argument("--lr", type=float, default=0.0001, help="learning rate")
 parser.add_argument("--max_epochs", type=int, default=150)
-parser.add_argument("--selection_metric", choices=["dice", "loss"], default="dice")
 parser.add_argument("--save_last", type=int, choices=[0, 1], default=1)
 parser.add_argument("--img_size", type=int, default=224)
 parser.add_argument("--save_path", default=str(MODEL_OUTPUT_ROOT))
@@ -127,7 +126,6 @@ Loss = []
 Test_Accuracy = []
 
 Best_dcs = -1.0
-best_loss = float('inf')
 
 logging.basicConfig(filename=snapshot_path + "/log.txt", level=logging.INFO,
                         format='[%(asctime)s.%(msecs)03d] %(message)s', datefmt='%H:%M:%S')
@@ -218,13 +216,12 @@ for epoch in iterator:
     
     avg_dcs = val()
         
-    if (epoch_loss < best_loss if args.selection_metric == 'loss' else avg_dcs > Best_dcs):
+    if avg_dcs > Best_dcs:
         save_model_path = os.path.join(snapshot_path, 'best.pth')
         torch.save(net.state_dict(), save_model_path)
         logging.info("save model to {}".format(save_model_path))
 
         Best_dcs = max(Best_dcs, avg_dcs)
-        best_loss = min(best_loss, epoch_loss)
 	
         # 不在训练中查看测试集指标。
 

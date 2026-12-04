@@ -70,7 +70,7 @@ def test(model, path, dataset):
 
 def train(train_loader, model, optimizer, epoch, test_path, model_name = 'PVT-CASCADE'):
     model.train()
-    global best, best_loss
+    global best
     size_rates = [0.75, 1, 1.25] 
     loss_record = AvgMeter()
     epoch_loss_sum = 0.0
@@ -145,10 +145,9 @@ def train(train_loader, model, optimizer, epoch, test_path, model_name = 'PVT-CA
         dict_plot['test'].append(meandice)
         print('Validation dice score: {}'.format(meandice))
         logging.info('Validation dice score: {}'.format(meandice))
-        if (epoch_loss < best_loss if opt.selection_metric == 'loss' else meandice > best):
-            logging.info('New best metric=%s epoch=%d val_dice=%.8f train_loss=%.8f', opt.selection_metric, epoch, meandice, epoch_loss)
+        if meandice > best:
+            logging.info('New best Dice epoch=%d val_dice=%.8f train_loss=%.8f', epoch, meandice, epoch_loss)
             best = max(best, meandice)
-            best_loss = min(best_loss, epoch_loss)
             torch.save(model.state_dict(), save_path + '' + model_name + '.pth')
             torch.save(model.state_dict(), save_path +str(epoch)+ '' + model_name + '-best.pth')
     
@@ -202,7 +201,6 @@ if __name__ == '__main__':
     parser.add_argument('--seed', type=int, default=2222)
     parser.add_argument('--num_workers', type=int, default=4)
     parser.add_argument('--pretrained_weight', default=None)
-    parser.add_argument('--selection_metric', choices=['dice', 'loss'], default='dice')
     parser.add_argument('--save_last', type=int, choices=[0, 1], default=1)
     opt = parser.parse_args()
     # 直接Python启动也必须按实际dataset_name选择共享数据，而非固定ColonDB。
@@ -237,7 +235,6 @@ if __name__ == '__main__':
     model.cuda()
     
     best = -1.0
-    best_loss = float('inf')
 
     params = model.parameters()
 

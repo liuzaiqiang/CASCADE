@@ -49,6 +49,7 @@ parser.add_argument('--checkpoint', required=True)
 parser.add_argument('--eval_split', choices=['test_vol'], default='test_vol')
 parser.add_argument('--output_dir', default=None)
 parser.add_argument('--max_cases', type=int, default=0)
+parser.add_argument('--smoke_test', action='store_true', help='Explicit limited interface test of a smoke checkpoint; not a formal result')
 parser.add_argument('--save_png', action='store_true')
 args = parser.parse_args()
 
@@ -162,16 +163,23 @@ if __name__ == "__main__":
         import json
         from pathlib import Path
         config = json.loads((Path(snapshot_path) / 'config.json').read_text(encoding='utf-8'))
-        if config.get('smoke_test'):
-            raise ValueError('Smoke-test checkpoint cannot be evaluated on final test split')
+        if bool(config.get('smoke_test')) != args.smoke_test:
+            raise ValueError('Smoke checkpoint requires --smoke_test; formal checkpoint must not use smoke mode')
         if Path(args.volume_path).resolve() != Path(config['volume_path']).resolve():
             raise ValueError('Test volume path differs from recorded training protocol')
     snapshot_name = snapshot_path.split('/')[-1]
 
     from datetime import datetime
-    if args.max_cases and args.eval_split == 'test_vol':
+    if args.smoke_test:
+        args.max_cases = args.max_cases or 1
+        if not 1 <= args.max_cases < 12:
+            raise ValueError('Smoke evaluation requires 1..11 cases')
+        if args.output_dir:
+            raise ValueError('Smoke evaluation uses its own SMOKE_TEST output directory')
+    elif args.max_cases:
         raise ValueError('Limited case evaluation is not a full author-protocol test')
-    test_save_path = args.output_dir or os.path.join(snapshot_path, 'evaluations', args.eval_split + '_' + datetime.now().strftime('%Y%m%d%H%M%S%f'))
+    evaluation_name = ('SMOKE_TEST_' if args.smoke_test else '') + args.eval_split
+    test_save_path = args.output_dir or os.path.join(snapshot_path, 'evaluations', evaluation_name + '_' + datetime.now().strftime('%Y%m%d%H%M%S%f'))
     os.makedirs(test_save_path, exist_ok=False)
     from lib.experiment_paths import record
     record(test_save_path, args, phase='test', family='synapse', checkpoint=snapshot)
@@ -181,6 +189,8 @@ if __name__ == "__main__":
     logging.basicConfig(filename=os.path.join(test_save_path, "test.log"), level=logging.INFO, format='[%(asctime)s.%(msecs)03d] %(message)s', datefmt='%H:%M:%S')
     logging.getLogger().addHandler(logging.StreamHandler(sys.stdout))
     logging.info(str(args))
+    if args.smoke_test:
+        logging.warning('SMOKE TEST ONLY: limited cases; not a formal metric result')
     logging.info(snapshot_name)
 
     inference(args, net, test_save_path)

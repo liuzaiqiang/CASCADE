@@ -14,12 +14,21 @@ class TopNTests(unittest.TestCase):
         self.assertFalse(should_enter_topk(.838999, [], 6, 83.9))
         self.assertTrue(should_enter_topk(.839, [], 6, 83.9))
         self.assertEqual(candidate_checkpoint_name(87, .812345, 19.1234),
-                         'epoch_087_dice_81.2345_hd95_19.1234.pth')
+                         'epoch_087_dice_81.23_hd95_19.12.pth')
         self.assertTrue(candidate_checkpoint_name(1, .1, float('nan')).endswith('_hd95_nan.pth'))
         with self.assertRaises(ValueError):
             validate_topk_config(1, 0, 0)
         with self.assertRaises(ValueError):
             validate_topk_config(1, 6, 101)
+
+    def test_loss_ranking(self):
+        board = []
+        for epoch, loss, dice in [(1, .8, .9), (2, .6, .7), (3, .7, .95), (4, .6, .99), (5, .5, .4)]:
+            if should_enter_topk(dice, board, 2, 99, 'loss', loss):
+                board, _ = add_topk_entry(board, {'epoch': epoch, 'rank_loss': loss, 'rank_dice': dice}, 2, 'loss')
+        self.assertEqual([x['epoch'] for x in board], [5, 2])
+        self.assertFalse(should_enter_topk(.99, board, 2, 0, 'loss', .6))
+        self.assertFalse(should_enter_topk(.99, board, 2, 0, 'loss', float('nan')))
 
     def test_300_epoch_simulation(self):
         with tempfile.TemporaryDirectory() as directory:

@@ -52,6 +52,8 @@ from utils.synapse_candidate_selection import validate_topk_config
 parser.add_argument('--synapse_topk_enabled', type=int, choices=[0, 1], default=1)
 parser.add_argument('--synapse_topk_size', '--top_n', dest='synapse_topk_size', type=int, default=6)
 parser.add_argument('--synapse_topk_dice_threshold', type=float, default=0.0, help='Dice percentage [0,100]')
+parser.add_argument('--selection_metric', choices=['dice', 'loss'], default='dice', help='dice: test_vol Dice; loss: training epoch mean loss')
+parser.add_argument('--save_last', type=int, choices=[0, 1], default=1)
 parser.add_argument('--max_train_batches', type=int, default=0)
 parser.add_argument('--max_valid_cases', type=int, default=0)
 parser.add_argument('--smoke_test', action='store_true')
@@ -97,7 +99,7 @@ if __name__ == "__main__":
     from lib.experiment_paths import reserve, record
     if args.num_classes != 9 or args.img_size % 32:
         raise ValueError("Synapse requires nine classes and size divisible by 32")
-    validate_topk_config(args.synapse_topk_enabled, args.synapse_topk_size, args.synapse_topk_dice_threshold)
+    validate_topk_config(args.synapse_topk_enabled, args.synapse_topk_size, args.synapse_topk_dice_threshold, args.selection_metric)
     if (args.max_train_batches or args.max_valid_cases) and not args.smoke_test:
         raise ValueError("Batch/case limits require --smoke_test")
     if args.n_gpu != 1:

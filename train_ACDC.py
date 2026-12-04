@@ -22,6 +22,8 @@ from utils.dataset_ACDC import ACDCdataset, RandomGenerator
 from test_ACDC import inference
 from lib.networks import TransCASCADE, PVT_CASCADE
 from lib.cnn_vit_backbone import CONFIGS as CONFIGS_ViT_seg
+from utils.polyp_candidate_selection import ArchivedTopN, validate_polyp_topk, save_best_if_improved
+from utils.synapse_candidate_selection import should_enter_topk
 
 parser = argparse.ArgumentParser()
 parser.add_argument("--batch_size", type=int, default=12, help="batch size")
@@ -50,7 +52,11 @@ parser.add_argument('--vit_patches_size', type=int,
                     default=16, help='vit_patches_size, default is 16')                    
 parser.add_argument('--model_variant', choices=['PVT-CASCADE','TransCASCADE'], default='TransCASCADE')
 parser.add_argument('--pretrained_weight', default=None)
+parser.add_argument('--acdc_topk_enabled', type=int, choices=[0, 1], default=1)
+parser.add_argument('--acdc_topk_size', type=int, default=6)
+parser.add_argument('--acdc_topk_dice_threshold', type=float, default=80.0, help='minimum validation Dice in percent [0,100]')
 args = parser.parse_args()
+validate_polyp_topk(args.acdc_topk_enabled, args.acdc_topk_size, args.acdc_topk_dice_threshold)
 
 if not args.deterministic:
     cudnn.benchmark = True
@@ -125,8 +131,13 @@ iter_num = 0
 Loss = []
 Test_Accuracy = []
 
-Best_dcs = -1.0  # 保存首个有效验证结果；0.8仅为原作者参考门槛
+Best_dcs = -1.0  # 全局best不受Top-N门槛限制
 best_epoch = None
+acdc_topn = (ArchivedTopN(snapshot_path, args.acdc_topk_size, args.acdc_topk_dice_threshold,
+                          'valid', family='acdc', ranking_metric='validation_mean_dice')
+             if args.acdc_topk_enabled else None)
+print('ACDC_TOPN enabled={} N={} threshold_percent={} retain_evicted=True'.format(
+      args.acdc_topk_enabled, args.acdc_topk_size, args.acdc_topk_dice_threshold), flush=True)
 
 logging.basicConfig(filename=snapshot_path + "/log.txt", level=logging.INFO,
                         format='[%(asctime)s.%(msecs)03d] %(message)s', datefmt='%H:%M:%S')
@@ -217,12 +228,10 @@ for epoch in iterator:
     
     avg_dcs = val()
         
-    if not np.isfinite(avg_dcs) or not 0 <= avg_dcs <= 1:
-        raise ValueError('Invalid ACDC validation Dice: {}'.format(avg_dcs))
-    if avg_dcs > Best_dcs:
-        save_model_path = os.path.join(snapshot_path, 'best.pth')
-        from utils.polyp_candidate_selection import atomic_checkpoint
-        atomic_checkpoint(lambda path: torch.save(net.state_dict(), path), save_model_path)
+    avg_dcs = float(avg_dcs)
+    save_model_path = os.path.join(snapshot_path, 'best.pth')
+    save_checkpoint = lambda path: torch.save(net.state_dict(), path)
+    if save_best_if_improved(avg_dcs, Best_dcs, save_checkpoint, save_model_path):
         Best_dcs = float(avg_dcs)
         best_epoch = epoch + 1
         logging.info('ACDC_BEST epoch=%d dice=%.8f author_threshold_exceeded=%s checkpoint=%s',
@@ -231,6 +240,15 @@ for epoch in iterator:
               best_epoch, Best_dcs, Best_dcs > 0.8), flush=True)
 	
         # 不在训练中查看测试集指标。
+    if acdc_topn is not None:
+        event = acdc_topn.observe(epoch + 1, avg_dcs, epoch_loss,
+                                  {'valid': {'mean_dice': avg_dcs, 'count': len(valloader)}},
+                                  save_checkpoint)
+        if event is not None:
+            message = 'ACDC_TOPN_ENTER epoch={} dice={:.8f} rank={} checkpoint={} evicted_but_retained={}'.format(
+                epoch + 1, avg_dcs, event['rank_on_entry'], event['checkpoint'], event['evicted_checkpoints'])
+            logging.info(message)
+            print(message, flush=True)
 
 
     if epoch >= args.max_epochs - 1:
@@ -240,5 +258,11 @@ for epoch in iterator:
             logging.info("save model to {}".format(save_model_path))
         logging.info('ACDC_FINAL_BEST epoch=%s dice=%.8f author_threshold_exceeded=%s',
                      best_epoch, Best_dcs, Best_dcs > 0.8)
+        threshold_met = should_enter_topk(Best_dcs, [], args.acdc_topk_size, args.acdc_topk_dice_threshold)
+        message = 'ACDC_TOPN_FINAL enabled={} entries={} threshold_percent={} threshold_met={} best_epoch={} best_dice={:.8f} best_checkpoint=best.pth'.format(
+            args.acdc_topk_enabled, len(acdc_topn.board) if acdc_topn is not None else 0,
+            args.acdc_topk_dice_threshold, threshold_met, best_epoch, Best_dcs)
+        logging.info(message)
+        print(message, flush=True)
         iterator.close()
         break

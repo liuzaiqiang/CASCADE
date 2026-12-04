@@ -89,7 +89,13 @@ case "$FAMILY" in
   IMG_SIZE="${IMG_SIZE:-224}"; BATCH_SIZE="${BATCH_SIZE:-12}"; MAX_EPOCHS="${MAX_EPOCHS:-150}"; BASE_LR="${BASE_LR:-0.0001}"
 # Bash数组保存实际传入Python的参数和对应值，双引号确保路径中的空格不会破坏参数边界。修改参数默认值后必须检查日志中的COMMAND。
   COMMON=(--model_variant "$VARIANT" --img_size "$IMG_SIZE" --batch_size "$BATCH_SIZE" --max_epochs "$MAX_EPOCHS" --lr "$BASE_LR" --seed "$SEED")
-  if [[ "$MODE" == train ]]; then ENTRY=train_ACDC.py; ARGS=(); else ENTRY=test_ACDC.py; ARGS=(--checkpoint "${CHECKPOINT:?explicit checkpoint required}"); fi
+  if [[ "$MODE" == train ]]; then
+    ENTRY=train_ACDC.py
+    ARGS=(--acdc_topk_enabled "${ACDC_TOPK_ENABLED:-1}" --acdc_topk_size "${ACDC_TOPK_SIZE:-6}" --acdc_topk_dice_threshold "${ACDC_TOPK_DICE_THRESHOLD:-80.0}")
+  else
+    ENTRY=test_ACDC.py
+    ARGS=(--checkpoint "${CHECKPOINT:?explicit checkpoint required}")
+  fi
   ;;
  polyp)
 # 模型变体区分PVT编码器与CNN-ViT混合编码器；对应权重结构不同，不可混用。默认值参照原作者入口及本次PVT对比目标。

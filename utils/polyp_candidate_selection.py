@@ -28,9 +28,13 @@ def atomic_checkpoint(save, path):
             tmp.unlink()
 
 
-class PolypTopN:
-    def __init__(self, root, size, threshold, selection_split):
+class ArchivedTopN:
+    def __init__(self, root, size, threshold, selection_split, family="polyp", ranking_metric="sample_weighted_soft_dice"):
         validate_polyp_topk(1, size, threshold)
+        if family not in ("polyp", "acdc"):
+            raise ValueError("Unsupported archive family")
+        self.family = family
+        self.ranking_metric = ranking_metric
         self.root = Path(root)
         self.size = size
         self.threshold = threshold
@@ -39,10 +43,10 @@ class PolypTopN:
         self.write_manifest()
 
     def write_manifest(self):
-        path = self.root / "polyp_topk_manifest.json"
+        path = self.root / (self.family + "_topk_manifest.json")
         tmp = path.with_suffix(".json.tmp")
         payload = {"size": self.size, "dice_threshold_percent": self.threshold,
-                   "ranking_metric": "sample_weighted_soft_dice",
+                   "ranking_metric": self.ranking_metric,
                    "selection_split": self.selection_split,
                    "retain_evicted_checkpoints": True, "entries": self.board}
         tmp.write_text(json.dumps(payload, ensure_ascii=False, indent=2, allow_nan=False), encoding="utf-8")
@@ -56,14 +60,14 @@ class PolypTopN:
     def observe(self, epoch, dice, train_loss, dataset_metrics, save):
         dice = float(dice)
         if epoch < 1 or not math.isfinite(dice) or not 0 <= dice <= 1:
-            raise ValueError("Invalid Polyp epoch or selection Dice")
+            raise ValueError("Invalid epoch or selection Dice")
         row = {"epoch": int(epoch), "rank_dice": dice,
                "mean_train_loss": float(train_loss) if math.isfinite(train_loss) else None,
                "selection_split": self.selection_split,
                "dataset_metrics": dataset_metrics}
         admitted = should_enter_topk(dice, self.board, self.size, self.threshold)
         if not admitted:
-            self.append("polyp_epoch_metrics.jsonl", dict(row, admitted=False))
+            self.append(self.family + "_epoch_metrics.jsonl", dict(row, admitted=False))
             return None
         name = "epoch_{:03d}_dice_{:.2f}.pth".format(epoch, dice * 100)
         entry = dict(row, checkpoint=name)
@@ -73,11 +77,25 @@ class PolypTopN:
         atomic_checkpoint(save, self.root / name)
         event = dict(entry, rank_on_entry=new_board.index(entry) + 1,
                      evicted_checkpoints=[item["checkpoint"] for item in evicted])
-        self.append("polyp_topk_history.jsonl", event)
+        self.append(self.family + "_topk_history.jsonl", event)
         self.board = new_board
         self.write_manifest()
-        self.append("polyp_epoch_metrics.jsonl", dict(event, admitted=True))
+        self.append(self.family + "_epoch_metrics.jsonl", dict(event, admitted=True))
         return event
+
+
+# 保持Polyp原接口及日志文件名兼容。
+PolypTopN = ArchivedTopN
+
+
+def save_best_if_improved(dice, previous_best, save, path):
+    """独立于Top-N门槛，仅按有效Dice严格刷新全局best。"""
+    if not math.isfinite(dice) or not 0 <= dice <= 1:
+        raise ValueError("Invalid validation Dice")
+    if dice <= previous_best:
+        return False
+    atomic_checkpoint(save, path)
+    return True
 
 
 def is_archived_candidate(path):

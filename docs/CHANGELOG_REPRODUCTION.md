@@ -45,3 +45,6 @@ Python 与 Shell 的默认内部划分根统一改为 `data/polyp/cascade_polyp_
 
 ## ACDC最低门槛取消与Polyp持久化Top-N
 ACDC保存首个有效验证结果及后续严格刷新历史最高Dice的best.pth；0.8仅作日志参考。Polyp新增独立在线Top-N，默认启用、N=6、门槛0%，复用原选择Dice，不增加评价前向；历史入榜权重永久保留，manifest只列当前N名，全程轨迹及入榜事件持久化。保留作者全局best、历史best、最终测试及last开关。明确诊断候选与论文best的区别。修正internal Shell入口显式传递协议参数。未修改网络、损失或数据划分。
+
+## ACDC可配置Top-N及门槛未达兜底
+ACDC新增独立Top-N三参数，默认1/6/80.0%，仅原验证Dice排名，历史入榜权重永久保留。实时榜单为空也持续维护全局best.pth，最终队列仍用全局best；不增加评价前向或读取测试集。复用Polyp归档实现，保持原Polyp接口与日志名。

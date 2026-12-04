@@ -107,7 +107,7 @@ def save_weights_atomic(model, path):
 
 def write_board(path, board, args):
     temporary = path.with_suffix(".json.tmp")
-    payload = {"selection_split": "test_vol", "size": args.synapse_topk_size,
+    payload = {"selection_split": args.selection_split, "monitor_split": "test_vol", "size": args.synapse_topk_size,
                "dice_threshold_percent": args.synapse_topk_dice_threshold, "selection_metric": args.selection_metric,
                "ranking_split": "train" if args.selection_metric == "loss" else "test_vol", "entries": board}
     temporary.write_text(json.dumps(json_safe(payload), ensure_ascii=False, indent=2, allow_nan=False), encoding="utf-8")
@@ -142,7 +142,7 @@ def trainer_synapse(args, model, snapshot_path):
     optimizer = optim.AdamW(model.parameters(), lr=base_lr, weight_decay=0.0001)
     from lib.experiment_paths import record_model_runtime
     record_model_runtime(snapshot_path, model, optimizer=optimizer, loaders={'train': trainloader},
-                         details={'selection_split': 'test_vol', 'selection_cases': 12,
+                         details={'selection_split': args.selection_split, 'monitor_split': 'test_vol', 'monitor_cases': 12,
                                   'loss': 'sum of four heads: 0.3 CE + 0.7 Dice'})
     writer = SummaryWriter(snapshot_path + '/log')
     iter_num = 0
@@ -236,7 +236,7 @@ def trainer_synapse(args, model, snapshot_path):
         if not args.synapse_topk_enabled:
             if (epoch_loss < best_loss if args.selection_metric == 'loss' else performance > best_performance):
                 save_weights_atomic(model, run_dir / "best.pth")
-                logging.info("Saved best.pth epoch=%d dice=%.6f", epoch, performance)
+                logging.info("Saved best.pth epoch=%d metric=%s dice=%.6f train_loss=%.8f", epoch, args.selection_metric, performance, epoch_loss)
         elif should_enter_topk(performance, candidates, args.synapse_topk_size,
                                args.synapse_topk_dice_threshold, args.selection_metric, epoch_loss):
             begin = time.monotonic()
@@ -248,7 +248,7 @@ def trainer_synapse(args, model, snapshot_path):
                 raise RuntimeError("Dice-only and full evaluation disagree; refusing candidate")
             filename = candidate_checkpoint_name(epoch, metrics["mean_dice"], metrics["mean_hd95"])
             row = {"epoch": epoch, "rank_dice": performance, "rank_loss": epoch_loss, "selection_metric": args.selection_metric, **metrics,
-                   "selection_split": "test_vol", "volume_path": str(args.volume_path),
+                   "selection_split": args.selection_split, "monitor_split": "test_vol", "volume_path": str(args.volume_path),
                    "list_dir": str(args.list_dir), "checkpoint": filename,
                    "full_seconds": elapsed_full}
             save_weights_atomic(model, run_dir / filename)

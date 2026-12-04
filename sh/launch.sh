@@ -118,6 +118,9 @@ case "$FAMILY" in
 esac
 [[ "$MODE" == train || "$MODE" == test ]]
 # 测试不读取编码器预训练文件，只严格加载完整分割权重。
+if [[ "$MODE" == train ]]; then
+  ARGS+=(--selection_metric "${SELECTION_METRIC:-dice}" --save_last "${SAVE_LAST:-1}")
+fi
 if [[ "$MODE" == train && -n "${PRETRAINED_WEIGHT:-}" ]]; then ARGS+=(--pretrained_weight "$PRETRAINED_WEIGHT"); fi
 # 仅Synapse提供有限步数冒烟入口；其他入口不能假装支持该参数。
 if [[ "${SMOKE_TEST:-0}" == 1 && "$FAMILY" != synapse ]]; then echo "Smoke mode not implemented for $FAMILY" >&2; exit 2; fi

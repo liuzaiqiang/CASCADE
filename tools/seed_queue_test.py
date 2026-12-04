@@ -29,7 +29,7 @@ def checkpoint_from_run(receipt, family):
         if Path(name).name != name:
             raise ValueError("Invalid checkpoint name in manifest")
     elif family == "polyp":
-        name = "PolypPVT-CASCADE.pth"
+        name = "last.pth" if config.get("checkpoint_policy") == "fixed_final_epoch" else "PolypPVT-CASCADE.pth"
     else:
         name = "best.pth"
     return (root / name).resolve(strict=True)
@@ -63,11 +63,14 @@ def test_command(family, seed, checkpoint, launcher):
         if not cfg.get("train_path") or "batchsize" not in cfg:
             raise ValueError("Not a Polyp training config")
         train_path = Path(cfg["train_path"]).resolve()
-        if train_path.parent.name != name or train_path.name != "train":
-            raise ValueError("Nonstandard Polyp training layout; use explicit single test")
-        env.update(DATASET_NAME=name, POLYP_ROOT=str(train_path.parent.parent),
-                   OUTPUT_DIR=str(checkpoint.parent / "evaluations" / os.environ["CASCADE_QUEUE_ID"] /
-                                  os.environ["CASCADE_QUEUE_ITEM_STAMP"]))
+        if cfg.get("polyp_protocol", "internal") == "paper":
+            env.update(POLYP_PROTOCOL="paper", DATASET_NAME="all", PAPER_POLYP_ROOT=cfg["paper_root"])
+        else:
+            if train_path.parent.name != name or train_path.name != "train":
+                raise ValueError("Nonstandard Polyp training layout; use explicit single test")
+            env.update(POLYP_PROTOCOL="internal", DATASET_NAME=name, POLYP_ROOT=str(train_path.parent.parent))
+        env.update(OUTPUT_DIR=str(checkpoint.parent / "evaluations" / os.environ["CASCADE_QUEUE_ID"] /
+                                   (os.environ["CASCADE_QUEUE_ITEM_STAMP"] + "_" + os.environ.get("CASCADE_QUEUE_ITEM", "0"))))
     else:
         expected_classes = 9 if family == "synapse" else 4
         if cfg.get("num_classes") != expected_classes:

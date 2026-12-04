@@ -151,3 +151,6 @@ POLYP_PROTOCOL=paper QUEUE_MODE=train-test bash sh/run_seed_queue.sh polyp 2222 
 ```
 
 默认共享目录：项目根上四级data/polyp/TrainDataset/{images,masks}，TestDataset/{Kvasir,CVC-ClinicDB,CVC-ColonDB,CVC-300,ETIS-LaribPolypDB}/{images,masks}。可用PAPER_POLYP_ROOT显式覆盖。原作者README提供预处理包：https://drive.google.com/file/d/1pFxb9NbM8mj_rlSawTlcXG1OdVGAbRQC/view 。不使用内部target目录替代官方划分。论文训练池1448张，测试总计800张（100/64/380/60/196）；论文文字中的900和548顺序与数据总量不一致，以原始文件清单为准。代码检查数量、配对和精确图像SHA256重叠，无法保证视频级去重或证明官方文件身份。原作者训练代码实际用五个测试集软Dice选择best；为避免测试选择偏差，本分支paper模式默认固定末轮，提供独立val时按Dice选择best，不能宣称完全等同作者选择策略。原作者训练/测试的四头损失与输出聚合、352输入、16 batch、100 epoch、1e-4 AdamW、多尺度及测试阈值不变。测试输出逐样本CSV及五数据集summary.csv。作者表3为PVT-CASCADE五次平均，不报告TransCASCADE息肉指标。尚未在真实GPU数据执行，不承诺达到论文数值。
+
+### 数据数量差异说明（覆盖上文仅1448的限制）
+WACV2023论文写548/64（推断ClinicDB）及900/100；PraNet官方README和同作者WACV2024 G-CASCADE补充材料则为550/62及900/100。已支持且只允许这两组联动计数：1448/800或1450/798，实际训练池及每个测试集数量写入config.json的paper_counts，独立测试严格复用记录计数。必须先以作者下载包的真实文件为准，不得自行搬动2张图来凑数，也不能把其他任意划分称为作者原划分。来源：https://github.com/DengPingFan/PraNet/blob/master/README.md ；https://openaccess.thecvf.com/content/WACV2024/supplemental/Rahman_G-CASCADE_Efficient_Cascaded_WACV_2024_supplemental.pdf 。

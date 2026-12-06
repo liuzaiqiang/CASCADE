@@ -266,9 +266,36 @@ fi
  # 将当前参数、状态或错误写入日志，便于定位执行到哪一步。
  printf 'COMMAND:'; printf ' %q' "$PYTHON_BIN" -u "$ENTRY" "${COMMON[@]}" "${ARGS[@]}" "$@"; printf '\n'
 } | tee -a "$LOG_FILE"
-# CUDA 预检不在后台执行：缺少 PyTorch/CUDA 时，立即显示错误并返回非零退出码。
+# CUDA及多器官指标预检不在后台执行：依赖不兼容时立即显示错误并返回非零退出码。
 # 判断此条件是否成立，按结果进入对应分支；不满足则继续备用处理。
-if "$PYTHON_BIN" -c 'import torch; print(torch.__version__); assert torch.cuda.is_available(), "CUDA required"' >> "$LOG_FILE" 2>&1; then
+# 多器官任务在启动前使用同一个实际Python解释器执行ASSD数值回归，避免训练数小时后首次入榜才发现依赖异常。
+# 不修改模型、损失、预测、指标公式或Top-N逻辑；不自动安装/修改正在使用的环境。
+if "$PYTHON_BIN" -c '
+import sys
+import torch
+print("TORCH:", torch.__version__, flush=True)
+assert torch.cuda.is_available(), "CUDA required"
+if sys.argv[1] in ("synapse", "acdc"):
+    from importlib.metadata import version
+    import numpy as np
+    import medpy.metric.binary as binary
+    medpy_version = version("MedPy")
+    print("METRIC_PREFLIGHT: python={} numpy={} medpy={} binary={}".format(
+        sys.executable, np.__version__, medpy_version, binary.__file__), flush=True)
+    if medpy_version != "0.5.2":
+        raise RuntimeError("MedPy 0.5.2 required; stop active CASCADE tasks and repair the selected environment with sh/install_cascade.sh")
+    large = np.zeros((8, 8, 8), dtype=np.uint8)
+    small = np.zeros_like(large)
+    large[1:6, 1:6, 1:6] = 1
+    small[2:5, 2:5, 2:5] = 1
+    # 98与26个表面点：按全部表面点加权的对称平均距离，与MedPy 0.5.2定义一致。
+    expected = (98 * binary.asd(large, small) + 26 * binary.asd(small, large)) / 124
+    actual = binary.assd(large, small)
+    if not (np.isfinite(actual) and actual > 0 and np.isclose(actual, expected)
+            and np.isclose(actual, binary.assd(small, large)) and binary.assd(small, small) == 0):
+        raise RuntimeError("MedPy ASSD numerical preflight failed; repair the selected environment before training")
+    print("MEDPY ASSD UNEQUAL SURFACES PASS:", actual, flush=True)
+' "$FAMILY" >> "$LOG_FILE" 2>&1; then
   # 将当前参数、状态或错误写入日志，便于定位执行到哪一步。
   printf '[INFO] CUDA preflight passed\n' >> "$LOG_FILE"
 # 前述条件不满足时执行以下替代逻辑。
@@ -276,7 +303,7 @@ else
   # 设置 status，供后续路径解析、参数传递或状态判断使用；右侧表达式决定实际值。
   status=$?
   # 将当前参数、状态或错误写入日志，便于定位执行到哪一步。
-  printf '[ERROR] CUDA preflight failed (exit=%s); see %s\n' "$status" "$LOG_FILE" >&2
+  printf '[ERROR] CUDA/metric preflight failed (exit=%s); see %s\n' "$status" "$LOG_FILE" >&2
   tail -n 20 "$LOG_FILE" >&2
   # 终止当前脚本并返回状态码，避免在前置条件失败后继续执行。
   exit "$status"

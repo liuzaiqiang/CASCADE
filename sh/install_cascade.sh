@@ -191,7 +191,7 @@ if [[ -e "$CONDA_ENV_PREFIX" || -L "$CONDA_ENV_PREFIX" ]]; then
         # 将当前参数、状态或错误写入日志，便于定位执行到哪一步。
         echo '[INFO] Resuming managed CASCADE environment; completed stages will be reused.'
         # 判断此条件是否成立，按结果进入对应分支；不满足则继续备用处理。
-        if "$CONDA_ENV_PREFIX/bin/python" -I -c 'import sys, importlib.metadata as m; assert sys.version_info[:3] == (3,8,20); assert all(m.version(k)==v for k,v in {"numpy":"1.24.4","scipy":"1.10.1","SimpleITK":"2.3.1"}.items())'; then
+        if "$CONDA_ENV_PREFIX/bin/python" -I -c 'import sys, importlib.metadata as m; assert sys.version_info[:3] == (3,8,20); assert all(m.version(k)==v for k,v in {"numpy":"1.24.4","scipy":"1.10.1","SimpleITK":"2.3.1","MedPy":"0.5.2"}.items())'; then
             # 设置 NEEDS_CONDA，供后续路径解析、参数传递或状态判断使用；右侧表达式决定实际值。
             NEEDS_CONDA=0
             # 将当前参数、状态或错误写入日志，便于定位执行到哪一步。

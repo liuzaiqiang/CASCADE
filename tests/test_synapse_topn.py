@@ -40,6 +40,17 @@ class TopNTests(unittest.TestCase):
             validate_topk_config(1, 6, 101)
 
     # 定义 test_300_epoch_simulation 函数；形参决定调用者传入的数据、配置及可选行为，函数体负责完成该步骤。
+    def test_evaluated_filename(self):
+        from utils.synapse_candidate_selection import evaluated_checkpoint_name
+        metrics = dict(cases=12, mean_dice=.8, mean_hd95=19.12,
+                       per_class=[[.81+i*.01, 0, 0, 0] for i in range(8)])
+        self.assertEqual(evaluated_checkpoint_name(87, metrics),
+            'epoch_087_dice_80.00_hd95_19.12_Aorta81.00_GB82.00_KL83.00_KR84.00_Liver85.00_PC86.00_SP87.00_SM88.00.pth')
+        self.assertTrue(evaluated_checkpoint_name(87, metrics, 'last').startswith('last_epoch_087_'))
+        metrics['cases'] = 11
+        with self.assertRaises(ValueError):
+            evaluated_checkpoint_name(87, metrics)
+
     def test_300_epoch_simulation(self):
         # 进入上下文 tempfile.TemporaryDirectory() as directory；退出时由上下文管理器负责释放资源或恢复状态。
         with tempfile.TemporaryDirectory() as directory:

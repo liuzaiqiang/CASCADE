@@ -41,7 +41,7 @@ from utils.read_only_evaluation import read_only_evaluation
 # 从 utils.synapse_metrics 引入 summarize_volume_metrics，供本文件的trainer.py逻辑调用。
 from utils.synapse_metrics import summarize_volume_metrics
 # 从 utils.synapse_candidate_selection 引入 (should_enter_topk, add_topk_entry, candidate_checkpoint_name)，供本文件的trainer.py逻辑调用。
-from utils.synapse_candidate_selection import (should_enter_topk, add_topk_entry, candidate_checkpoint_name)
+from utils.synapse_candidate_selection import (should_enter_topk, add_topk_entry, evaluated_checkpoint_name)
 # 导入 csv，使后续代码可以访问对应库的接口。
 import csv
 # 导入 json，使后续代码可以访问对应库的接口。
@@ -274,6 +274,7 @@ def trainer_synapse(args, model, snapshot_path):
     best_performance = 0.0
     # 设置candidates（candidates）：计算或取得 []，供当前 worker_init_fn 中的后续语句使用。
     candidates = []
+    previous_best_name = None
     # 设置独立实验目录（run_dir）：根据路径组成规则定位文件或目录；避免将公共输入与本次实验输出混淆。
     run_dir = Path(snapshot_path)
     # 设置full_count（full_count）：计算或取得 0，供当前 worker_init_fn 中的后续语句使用。
@@ -398,13 +399,23 @@ def trainer_synapse(args, model, snapshot_path):
         append_csv(run_dir / "synapse_epoch_dice.csv", {"epoch": epoch, "mean_dice": performance, "mean_train_loss": epoch_loss, "seconds": elapsed})
         # 与EMCAD参考一致：关闭Top-N仅严格刷新best；开启时仅保留榜单候选，不额外保存best/周期权重。
         # 检查条件 not args.synapse_topk_enabled；仅条件成立时进入下方分支，否则继续检查后续分支。
+        metrics = None
         if not args.synapse_topk_enabled:
             # 检查条件 performance >= best_performance；仅条件成立时进入下方分支，否则继续检查后续分支。
             if performance >= best_performance:
                 # 将当前模型参数写入指定权重文件；保存位置及覆盖策略由此处参数决定，便于后续严格加载。
-                save_weights_atomic(model, run_dir / "best.pth")
+                if args.smoke_test:
+                    filename = "best.pth"
+                else:
+                    metrics = evaluate_full_metrics(args, model, epoch)
+                    filename = evaluated_checkpoint_name(epoch, metrics, prefix="best")
+                save_weights_atomic(model, run_dir / filename)
+                (run_dir / "best.json").write_text(json.dumps(json_safe({"checkpoint": filename, "epoch": epoch, "metrics": metrics}), allow_nan=False, indent=2), encoding="utf-8")
+                if previous_best_name and previous_best_name != filename:
+                    (run_dir / previous_best_name).unlink()
+                previous_best_name = filename
                 # 输出当前步骤的配置、指标或诊断信息，便于通过训练/测试日志追踪执行状态。
-                logging.info("Saved best.pth epoch=%d dice=%.6f train_loss=%.8f", epoch, performance, epoch_loss)
+                logging.info("Saved best checkpoint=%s epoch=%d dice=%.6f train_loss=%.8f", filename, epoch, performance, epoch_loss)
         elif should_enter_topk(performance, candidates, args.synapse_topk_size,
                                args.synapse_topk_dice_threshold):
             # 设置begin（begin）：计算或取得 time.monotonic()，供当前 worker_init_fn 中的后续语句使用。
@@ -422,7 +433,7 @@ def trainer_synapse(args, model, snapshot_path):
                 # 显式抛出异常 RuntimeError("Dice-only and full evaluation disagree; refusing candidate")，停止当前无效流程，保留报错信息供排查。
                 raise RuntimeError("Dice-only and full evaluation disagree; refusing candidate")
             # 设置filename（filename）：计算或取得 candidate_checkpoint_name(epoch, metrics["mean_dice"], metrics["mean_hd95"])，供当前 worker_init_fn 中的后续语句使用。
-            filename = candidate_checkpoint_name(epoch, metrics["mean_dice"], metrics["mean_hd95"])
+            filename = evaluated_checkpoint_name(epoch, metrics)
             # 设置row（row）：初始化容器，随后按需要填充数据或记录。
             row = {"epoch": epoch, "rank_dice": performance, "mean_train_loss": epoch_loss, **metrics,
                    "selection_split": args.selection_split, "monitor_split": "test_vol", "volume_path": str(args.volume_path),
@@ -456,9 +467,16 @@ def trainer_synapse(args, model, snapshot_path):
         # 检查条件 epoch == max_epoch and args.save_last；仅条件成立时进入下方分支，否则继续检查后续分支。
         if epoch == max_epoch and args.save_last:
             # 将当前模型参数写入指定权重文件；保存位置及覆盖策略由此处参数决定，便于后续严格加载。
-            save_weights_atomic(model, run_dir / 'last.pth')
+            if args.smoke_test:
+                last_name = 'last.pth'
+            else:
+                if metrics is None:
+                    metrics = evaluate_full_metrics(args, model, epoch)
+                last_name = evaluated_checkpoint_name(epoch, metrics, prefix='last')
+            save_weights_atomic(model, run_dir / last_name)
+            (run_dir / 'last.json').write_text(json.dumps(json_safe({'checkpoint': last_name, 'epoch': epoch, 'metrics': metrics}), allow_nan=False, indent=2), encoding='utf-8')
             # 输出当前步骤的配置、指标或诊断信息，便于通过训练/测试日志追踪执行状态。
-            logging.info('Saved final last.pth epoch=%d', epoch)
+            logging.info('Saved final checkpoint=%s epoch=%d', last_name, epoch)
 
     # 输出当前步骤的配置、指标或诊断信息，便于通过训练/测试日志追踪执行状态。
     logging.info("SYNAPSE_EVALUATION_SUMMARY dice_epochs=%d dice_seconds=%.3f full_count=%d full_seconds=%.3f",

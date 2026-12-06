@@ -53,6 +53,10 @@ def checkpoint_from_run(receipt, family):
             # 显式抛出异常 ValueError("Invalid checkpoint name in manifest")，停止当前无效流程，保留报错信息供排查。
             raise ValueError("Invalid checkpoint name in manifest")
     # 检查条件 family == "polyp"；仅条件成立时进入下方分支，否则继续检查后续分支。
+    elif family == "synapse" and (root / "best.json").is_file():
+        name = json.loads((root / "best.json").read_text(encoding="utf-8"))["checkpoint"]
+        if Path(name).name != name:
+            raise ValueError("Invalid checkpoint name in best.json")
     elif family == "polyp":
         # 检查条件 config.get("polyp_protocol") == "paper" and config.get("checkpoint_policy") != "author_test_soft_dice"；仅条件成立时进入下方分支，否则继续检查后续分支。
         if config.get("polyp_protocol") == "paper" and config.get("checkpoint_policy") != "author_test_soft_dice":

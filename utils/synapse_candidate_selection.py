@@ -57,3 +57,20 @@ def candidate_checkpoint_name(epoch, dice, hd95):
         raise ValueError("Invalid HD95")
     # 结束当前函数并将 "epoch_{:03d}_dice_{:.2f}_hd95_{:.2f}.pth".format(epoch, dice * 100, hd95) 返回调用者，作为后续计算或判断的输入。
     return "epoch_{:03d}_dice_{:.2f}_hd95_{:.2f}.pth".format(epoch, dice * 100, hd95)
+
+
+SYNAPSE_ORGAN_SHORT = ('Aorta','GB','KL','KR','Liver','PC','SP','SM')
+
+def evaluated_checkpoint_name(epoch, metrics, prefix='epoch'):
+    if metrics['cases'] != 12 or len(metrics['per_class']) != 8:
+        raise ValueError('Expected 12 cases and 8 foreground organs')
+    base = candidate_checkpoint_name(epoch, metrics['mean_dice'], metrics['mean_hd95'])[:-4]
+    if prefix != 'epoch':
+        base = prefix + '_' + base
+    fields = []
+    for name, values in zip(SYNAPSE_ORGAN_SHORT, metrics['per_class']):
+        dice = float(values[0])
+        if not math.isfinite(dice) or not 0 <= dice <= 1:
+            raise ValueError('Invalid organ Dice: ' + name)
+        fields.append('{}{:.2f}'.format(name, dice*100))
+    return base + '_' + '_'.join(fields) + '.pth'

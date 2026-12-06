@@ -131,6 +131,7 @@ def inference(args, model, test_save_path=None):
     metric_list = []
     # 设置rows（rows）：计算或取得 []，供当前 inference 中的后续语句使用。
     rows = []
+    case_summaries = []
     # 遍历 tqdm(enumerate(testloader))，每次将当前元素绑定给 i_batch, sampled_batch，然后执行循环体。
     for i_batch, sampled_batch in enumerate(testloader):
         # 设置h, w（h, w）：计算或取得 sampled_batch["image"].size()[2:]，供当前 inference 中的后续语句使用。
@@ -148,7 +149,7 @@ def inference(args, model, test_save_path=None):
             # 将本次结果追加到 rows，保留现有列表记录供后续汇总。
             rows.append([case_name, organ, *values])
         # 输出当前步骤的配置、指标或诊断信息，便于通过训练/测试日志追踪执行状态。
-        logging.info('idx %d case %s mean_dice %f mean_hd95 %f, mean_jacard %f mean_asd %f' % (i_batch, case_name, np.mean(metric_i, axis=0)[0], np.mean(metric_i, axis=0)[1], np.mean(metric_i, axis=0)[2], np.mean(metric_i, axis=0)[3]))
+        case_summaries.append((case_name, np.mean(metric_i, axis=0)))
         # 检查条件 args.max_cases and len(metric_list) >= args.max_cases；仅条件成立时进入下方分支，否则继续检查后续分支。
         if args.max_cases and len(metric_list) >= args.max_cases:
             # 终止当前循环，不再处理后续元素。
@@ -168,21 +169,21 @@ def inference(args, model, test_save_path=None):
     # 设置metric_list, overall, valid_counts（metric_list, overall, valid_counts）：计算或取得 summarize_volume_metrics(metric_list, args.num_classes)，供当前 inference 中的后续语句使用。
     metric_list, overall, valid_counts = summarize_volume_metrics(metric_list, args.num_classes)
     # 输出当前步骤的配置、指标或诊断信息，便于通过训练/测试日志追踪执行状态。
-    logging.info('Valid per-class metric counts: %s', valid_counts.tolist())
-    # 遍历 range(1, args.num_classes)，每次将当前元素绑定给 i，然后执行循环体。
-    for i in range(1, args.num_classes):
-        # 输出当前步骤的配置、指标或诊断信息，便于通过训练/测试日志追踪执行状态。
-        logging.info('Mean class (%d) %s mean_dice %f mean_hd95 %f, mean_jacard %f mean_asd %f' % (i, classes[i-1], metric_list[i-1][0], metric_list[i-1][1], metric_list[i-1][2], metric_list[i-1][3]))
-    # 设置当前评估Dice（performance）：按指定轴或整个数组聚合当前数值，得到后续损失、特征或指标计算使用的统计量。
-    performance = np.mean(metric_list, axis=0)[0]
-    # 设置mean_hd95（mean_hd95）：按指定轴或整个数组聚合当前数值，得到后续损失、特征或指标计算使用的统计量。
-    mean_hd95 = np.mean(metric_list, axis=0)[1]
-    # 设置mean_jacard（mean_jacard）：按指定轴或整个数组聚合当前数值，得到后续损失、特征或指标计算使用的统计量。
-    mean_jacard = np.mean(metric_list, axis=0)[2]
-    # 设置mean_asd（mean_asd）：按指定轴或整个数组聚合当前数值，得到后续损失、特征或指标计算使用的统计量。
-    mean_asd = np.mean(metric_list, axis=0)[3]
-    # 输出当前步骤的配置、指标或诊断信息，便于通过训练/测试日志追踪执行状态。
-    logging.info('Testing performance in best val model: mean_dice : %f mean_hd95 : %f, mean_jacard : %f mean_asd : %f' % (performance, mean_hd95, mean_jacard, mean_asd))
+    report = ['========== SYNAPSE TEST METRICS REPORT ==========', 'Dice/IoU are fractions; HD95/ASSD are voxel-grid distances; nan=undefined.', 'PART 1: PER CASE MEAN']
+    fmt = lambda values: 'dice={:.6f} hd95={:.6f} iou={:.6f} assd={:.6f}'.format(*values)
+    for case_name, values in case_summaries:
+        report.append('CASE_MEAN case={} {}'.format(case_name, fmt(values)))
+    report.append('PART 2: PER CASE PER ORGAN')
+    for case_name, organ, *values in rows:
+        report.append('CASE_ORGAN case={} organ={} {}'.format(case_name, organ, fmt(values)))
+    report.append('PART 3: PER ORGAN MEAN')
+    for organ, values, counts in zip(classes, metric_list, valid_counts):
+        report.append('ORGAN_MEAN organ={} {} valid_counts={}'.format(organ, fmt(values), counts.tolist()))
+    report.append('PART 4: OVERALL MEAN')
+    report.append('OVERALL_MEAN ' + fmt(overall))
+    report.append('Testing performance in best val model: mean_dice : %f mean_hd95 : %f, mean_jacard : %f mean_asd : %f' % tuple(overall))
+    report.append('========== END SYNAPSE TEST METRICS REPORT ==========')
+    logging.info('\n%s', '\n'.join(report))
     # 结束当前函数并将 "Testing Finished!" 返回调用者，作为后续计算或判断的输入。
     return "Testing Finished!"
 

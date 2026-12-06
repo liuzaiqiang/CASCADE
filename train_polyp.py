@@ -253,6 +253,8 @@ def train(train_loader, model, optimizer, epoch, test_path, model_name = 'PVT-CA
         # 输出当前步骤的配置、指标或诊断信息，便于通过训练/测试日志追踪执行状态。
         # 输出当前步骤的配置、指标或诊断信息，便于通过训练/测试日志追踪执行状态。
         # 五个数据集的指标合并为一行；原有加权规则及逐集数据记录保持不变。
+        from research_diagnostics import append_epoch
+        append_epoch(save_path,epoch,list(dataset_metrics),[x['soft_dice'] for x in dataset_metrics.values()],scope=opt.selection_split+'_soft_dice')
         per_dataset = ' '.join('{}={:.6f}'.format(name, item['soft_dice'])
                                for name, item in dataset_metrics.items())
         logging.info('EPOCH_VAL epoch=%d total_epochs=%d split=%s soft_dice=%.6f previous_best=%.6f seconds=%.3f | %s',

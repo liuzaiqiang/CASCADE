@@ -38,6 +38,8 @@ def inference(args, model, testloader, test_save_path=None):
     # 切换到评估模式，固定BatchNorm运行统计并关闭Dropout的随机行为；梯度是否启用另行控制。
     model.eval()
     # 设置评估指标累计值（metric_list）：计算或取得 0.0，供当前 inference 中的后续语句使用。
+    from research_diagnostics import Report
+    research=Report(test_save_path,'ACDC',['background','RV','MYO','LV']) if test_save_path else None
     metric_list = 0.0
     rows = []
     # 进入上下文 torch.no_grad()；退出时由上下文管理器负责释放资源或恢复状态。
@@ -52,7 +54,7 @@ def inference(args, model, testloader, test_save_path=None):
             confusion = []
             metric_i = test_single_volume(image, label, model, classes=args.num_classes, patch_size=[args.img_size, args.img_size],
                                           # 设置test_save_path（test_save_path）：计算或取得 test_save_path, case=case_name, z_spacing=args.z_spacing)，供当前 inference 中的后续语句使用。
-                                          test_save_path=test_save_path, case=case_name, z_spacing=args.z_spacing, progress=True, confusion_out=confusion)
+                                          test_save_path=test_save_path, case=case_name, z_spacing=args.z_spacing, progress=True, confusion_out=confusion, research_report=research)
             # 更新评估指标累计值（metric_list）：计算或取得 np.array(metric_i)，供当前 inference 中的后续语句使用。
             metric_list += np.array(metric_i)
             for class_id, (values, counts) in enumerate(zip(metric_i, confusion), 1):
@@ -86,6 +88,7 @@ def inference(args, model, testloader, test_save_path=None):
         # 输出当前步骤的配置、指标或诊断信息，便于通过训练/测试日志追踪执行状态。
         logging.info('Testing performance in best val model: mean_dice : %f mean_hd95 : %f, mean_jacard : %f mean_asd : %f' % (performance, mean_hd95, mean_jacard, mean_asd))
         # 输出当前步骤的配置、指标或诊断信息，便于通过训练/测试日志追踪执行状态。
+        if research is not None:research.finish()
         logging.info("Testing Finished!")
         # 结束当前函数并将 performance, mean_hd95, mean_jacard, mean_asd 返回调用者，作为后续计算或判断的输入。
         return performance, mean_hd95, mean_jacard, mean_asd

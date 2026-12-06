@@ -66,7 +66,7 @@ def evaluation_loader(args):
     return DataLoader(dataset, batch_size=1, shuffle=False, num_workers=1, generator=generator)
 
 # 定义 inference 函数；形参决定调用者传入的数据、配置及可选行为，函数体负责完成该步骤。
-def inference(args, model, best_performance):
+def inference(args, model, best_performance, organ_out=None):
     # 设置loader（loader）：计算或取得 evaluation_loader(args)，供当前 inference 中的后续语句使用。
     loader = evaluation_loader(args)
     # 设置评估指标累计值（metric_list）：计算或取得 []，供当前 inference 中的后续语句使用。
@@ -93,6 +93,7 @@ def inference(args, model, best_performance):
         raise RuntimeError("Incomplete Dice evaluation")
     # 设置当前评估Dice（performance）：按指定轴或整个数组聚合当前数值，得到后续损失、特征或指标计算使用的统计量。
     performance = float(np.mean(metric_list))
+    if organ_out is not None:organ_out.extend(np.mean(metric_list,axis=0).tolist())
     # 检查条件 not np.isfinite(performance)；仅条件成立时进入下方分支，否则继续检查后续分支。
     if not np.isfinite(performance):
         # 显式抛出异常 FloatingPointError("Nonfinite selection Dice")，停止当前无效流程，保留报错信息供排查。
@@ -387,13 +388,16 @@ def trainer_synapse(args, model, snapshot_path):
         # 设置begin（begin）：计算或取得 time.monotonic()，供当前 worker_init_fn 中的后续语句使用。
         begin = time.monotonic()
         # 设置当前评估Dice（performance）：计算或取得 inference(args, model, best_performance)，供当前 worker_init_fn 中的后续语句使用。
-        performance = inference(args, model, best_performance)
+        organ_dice=[]
+        performance = inference(args, model, best_performance, organ_out=organ_dice)
         # 设置elapsed（elapsed）：计算或取得 time.monotonic() - begin，供当前 worker_init_fn 中的后续语句使用。
         elapsed = time.monotonic() - begin
         # 更新basic_seconds（basic_seconds）：计算或取得 elapsed，供当前 worker_init_fn 中的后续语句使用。
         basic_seconds += elapsed
         # 设置当前训练轮次（epoch）：计算或取得 epoch_num + 1，供当前 worker_init_fn 中的后续语句使用。
         epoch = epoch_num + 1
+        from research_diagnostics import append_epoch
+        append_epoch(run_dir,epoch,['aorta','gallbladder','left kidney','right kidney','liver','pancreas','spleen','stomach'],organ_dice,scope='shared_test_vol')
         writer.add_scalar("epoch/dice", performance, epoch)
         # 调用 append_csv，执行当前 worker_init_fn 所需的操作；参数决定处理对象和行为。
         append_csv(run_dir / "synapse_epoch_dice.csv", {"epoch": epoch, "mean_dice": performance, "mean_train_loss": epoch_loss, "seconds": elapsed})

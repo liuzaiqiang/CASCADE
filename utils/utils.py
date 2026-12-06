@@ -269,7 +269,7 @@ def calculate_dice_percase(pred, gt):
 
 
 # 定义 test_single_volume 函数；形参决定调用者传入的数据、配置及可选行为，函数体负责完成该步骤。
-def test_single_volume(image, label, net, classes, patch_size=[256, 256], test_save_path=None, case=None, z_spacing=1, save_png=False, progress=False, confusion_out=None):
+def test_single_volume(image, label, net, classes, patch_size=[256, 256], test_save_path=None, case=None, z_spacing=1, save_png=False, progress=False, confusion_out=None, research_report=None):
     # Only standalone tests opt into stage logs; training Top-N keeps quiet.
     import logging
     import time
@@ -281,6 +281,8 @@ def test_single_volume(image, label, net, classes, patch_size=[256, 256], test_s
     # 设置image, label（image, label）：增加或移除指定的单元素维度，使数据匹配模型或指标接口的形状要求。
     image, label = image.squeeze(0).cpu().detach().numpy(), label.squeeze(0).cpu().detach().numpy()
     # 检查条件 len(image.shape) == 3；仅条件成立时进入下方分支，否则继续检查后续分支。
+    from research_diagnostics import Confidence, case_matrices, counts_from_matrix, pooled_author_metrics
+    confidence=Confidence(classes) if research_report is not None else None
     if len(image.shape) == 3:
         # 设置prediction（prediction）：计算或取得 np.zeros_like(label)，供当前 test_single_volume 中的后续语句使用。
         prediction = np.zeros_like(label)
@@ -305,7 +307,8 @@ def test_single_volume(image, label, net, classes, patch_size=[256, 256], test_s
                 # 设置四头融合前后模型输出（outputs）：计算或取得 p1 + p2 + p3 + p4，供当前 test_single_volume 中的后续语句使用。
                 outputs = p1 + p2 + p3 + p4
                 # 设置out（out）：增加或移除指定的单元素维度，使数据匹配模型或指标接口的形状要求。
-                out = torch.argmax(torch.softmax(outputs, dim=1), dim=1).squeeze(0)
+                prob=torch.softmax(outputs,dim=1)
+                out = torch.argmax(prob, dim=1).squeeze(0)
                 # 设置out（out）：将张量转换为适合CPU指标、日志或数组处理的表示；detach用于脱离梯度图。
                 out = out.cpu().detach().numpy()
                 # 检查条件 x != patch_size[0] or y != patch_size[1]；仅条件成立时进入下方分支，否则继续检查后续分支。
@@ -318,6 +321,11 @@ def test_single_volume(image, label, net, classes, patch_size=[256, 256], test_s
                     pred = out
                 # 设置prediction[ind]（prediction[ind]）：计算或取得 pred，供当前 test_single_volume 中的后续语句使用。
                 prediction[ind] = pred
+                if confidence is not None:
+                    conf=prob.amax(1)[0].cpu().numpy()
+                    if x != patch_size[0] or y != patch_size[1]:
+                        conf=zoom(conf,(x/patch_size[0],y/patch_size[1]),order=0)
+                    confidence.add(pred,label[ind],conf)
     # 上述条件不成立时执行此备用分支。
     else:
         # 设置input（input）：增加或移除指定的单元素维度，使数据匹配模型或指标接口的形状要求。
@@ -332,19 +340,31 @@ def test_single_volume(image, label, net, classes, patch_size=[256, 256], test_s
             # 设置四头融合前后模型输出（outputs）：计算或取得 p1 + p2 + p3 + p4，供当前 test_single_volume 中的后续语句使用。
             outputs = p1 + p2 + p3 + p4
             # 设置out（out）：增加或移除指定的单元素维度，使数据匹配模型或指标接口的形状要求。
-            out = torch.argmax(torch.softmax(outputs, dim=1), dim=1).squeeze(0)
+            prob=torch.softmax(outputs,dim=1)
+            out = torch.argmax(prob, dim=1).squeeze(0)
             # 设置prediction（prediction）：将张量转换为适合CPU指标、日志或数组处理的表示；detach用于脱离梯度图。
             prediction = out.cpu().detach().numpy()
+            if confidence is not None:confidence.add(prediction,label,prob.amax(1)[0].cpu().numpy())
     # 设置评估指标累计值（metric_list）：计算或取得 []，供当前 test_single_volume 中的后续语句使用。
     stage('metrics_start')
     metric_list = []
+    diag_rows=[]
+    matrices=case_matrices(prediction,label,classes) if research_report is not None else None
     for i in range(1, classes):
         if progress:
             stage('metric_organ_start label={}'.format(i))
+        if matrices is not None:
+            counts=counts_from_matrix(matrices[0],i)
+            if confusion_out is not None:confusion_out.append(counts)
+            values,extra=pooled_author_metrics(prediction==i,label==i,counts)
+            metric_list.append(values)
+            diag_rows.append(dict(dice=values[0],hd95=values[1],surface_diagnostics=extra))
+            continue
         if confusion_out is not None:
             from utils.confusion_counts import confusion_counts
             confusion_out.append(confusion_counts(prediction == i, label == i))
         metric_list.append(calculate_metric_percase(prediction == i, label == i, synapse_surface=(classes == 9)))
+    if research_report is not None:research_report.add_case(case,prediction,label,diag_rows,matrices,confidence)
     stage('metrics_done')
 
     # 检查条件 test_save_path is not None；仅条件成立时进入下方分支，否则继续检查后续分支。

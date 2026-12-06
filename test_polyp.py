@@ -183,6 +183,8 @@ if __name__ == '__main__':
         # 设置JACARD（JACARD）：计算或取得 0.0，供当前 test_polyp.py 中的后续语句使用。
         JACARD = 0.0
         # 设置rows（rows）：计算或取得 []，供当前 test_polyp.py 中的后续语句使用。
+        from research_diagnostics import Report, Confidence, case_matrices, counts_from_matrix, surface_bundle
+        research=Report(save_path,_data_name,['background','polyp'])
         rows = []
         # No accumulation of large prediction/GT arrays in memory.
         # 遍历 range(num1)，每次将当前元素绑定给 i，然后执行循环体。
@@ -210,6 +212,7 @@ if __name__ == '__main__':
             # 设置模型输出或预测结果（res）：增加或移除指定的单元素维度，使数据匹配模型或指标接口的形状要求。
             res = res.sigmoid().data.cpu().numpy().squeeze()
             # 设置模型输出或预测结果（res）：计算或取得 (res - res.min()) / (res.max() - res.min() + 1e-8)，供当前 test_polyp.py 中的后续语句使用。
+            raw_probability=res
             res = (res - res.min()) / (res.max() - res.min() + 1e-8)
             # 原作者逐图 min-max 保留；存储真正用于指标的二值掩膜而非软概率。        
             
@@ -255,7 +258,13 @@ if __name__ == '__main__':
             # 更新DSC（DSC）：计算或取得 dice，供当前 test_polyp.py 中的后续语句使用。
             DSC += dice
             # 将本次结果追加到 rows，保留现有列表记录供后续汇总。
-            rows.append((name, dice, jacard, *confusion_counts(input, target)))
+            matrices=case_matrices(input,target,2)
+            counts=counts_from_matrix(matrices[0],1)
+            rows.append((name,dice,jacard,*counts))
+            conf=Confidence(2)
+            conf.add(input,target,np.where(input==1,raw_probability,1-raw_probability))
+            bundle=surface_bundle(input==1,target==1)
+            research.add_case(name,input,target,[dict(dice=dice,hd95=None,surface_diagnostics=bundle[2] if bundle else {})],matrices,conf)
             
         # 输出当前步骤的配置、指标或诊断信息，便于通过训练/测试日志追踪执行状态。
         print('*****************************************************')
@@ -271,6 +280,7 @@ if __name__ == '__main__':
         print('TEST_PROGRESS dataset={} completed={}/{}'.format(_data_name, num1, num1), flush=True)
         for name, dice, iou, *counts in rows:
             print('CASE_TARGET dataset={} sample={} target=polyp dice={:.6f} iou={:.6f} {}'.format(_data_name, name, dice, iou, format_counts(counts)))
+        research.finish()
         totals = sum_counts([r[-4:] for r in rows])
         summary.append((_data_name, num1, DSC/num1, JACARD/num1, *totals))
         print('DATASET_TARGET dataset={} target=polyp dice={:.6f} iou={:.6f} {}'.format(_data_name, DSC/num1, JACARD/num1, format_counts(totals)), flush=True)

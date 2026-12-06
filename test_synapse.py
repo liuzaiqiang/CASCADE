@@ -129,6 +129,8 @@ def inference(args, model, test_save_path=None):
     # 切换到评估模式，固定BatchNorm运行统计并关闭Dropout的随机行为；梯度是否启用另行控制。
     model.eval()
     # 设置评估指标累计值（metric_list）：计算或取得 []，供当前 inference 中的后续语句使用。
+    from research_diagnostics import Report
+    research=Report(test_save_path,'Synapse',['background']+list(classes)) if test_save_path else None
     metric_list = []
     # 设置rows（rows）：计算或取得 []，供当前 inference 中的后续语句使用。
     rows = []
@@ -143,7 +145,7 @@ def inference(args, model, test_save_path=None):
         confusion = []
         metric_i = test_single_volume(image, label, model, classes=args.num_classes, patch_size=[args.img_size, args.img_size],
                                       # 设置test_save_path（test_save_path）：计算或取得 test_save_path, case=case_name, z_spacing=1, save_png=args.save_png)，供当前 inference 中的后续语句使用。
-                                      test_save_path=test_save_path, case=case_name, z_spacing=1, save_png=args.save_png, progress=True, confusion_out=confusion)
+                                      test_save_path=test_save_path, case=case_name, z_spacing=1, save_png=args.save_png, progress=True, confusion_out=confusion, research_report=research)
         # 将本次结果追加到 metric_list，保留现有列表记录供后续汇总。
         metric_list.append(np.array(metric_i))
         # 遍历 zip(classes, metric_i)，每次将当前元素绑定给 organ, values，然后执行循环体。
@@ -187,6 +189,7 @@ def inference(args, model, test_save_path=None):
     report.append('========== END SYNAPSE TEST METRICS REPORT ==========')
     logging.info('\n%s', '\n'.join(report))
     # 结束当前函数并将 "Testing Finished!" 返回调用者，作为后续计算或判断的输入。
+    if research is not None:research.finish()
     return "Testing Finished!"
 
 

@@ -282,7 +282,8 @@ record_model_runtime(snapshot_path, net, optimizer=optimizer,
 # 评估或权重更新辅助操作不构建梯度图，减少显存占用并避免无意反向传播。
 @torch.no_grad()
 # 定义 val 函数；形参决定调用者传入的数据、配置及可选行为，函数体负责完成该步骤。
-def val():
+def val(organ_out=None):
+    organ_sum=np.zeros(args.num_classes-1,dtype=np.float64)
     # 输出当前步骤的配置、指标或诊断信息，便于通过训练/测试日志追踪执行状态。
     # 设置dc_sum（dc_sum）：计算或取得 0，供当前 val 中的后续语句使用。
     dc_sum=0
@@ -306,9 +307,13 @@ def val():
         val_outputs = torch.argmax(torch.softmax(val_outputs, dim=1), dim=1).squeeze(0)
         
         # 更新dc_sum（dc_sum）：增加或移除指定的单元素维度，使数据匹配模型或指标接口的形状要求。
-        dc_sum += np.mean([dc(val_outputs.cpu().numpy() == k, val_label_batch.squeeze().cpu().numpy() == k) for k in range(1, args.num_classes)])
+        p,g=val_outputs.cpu().numpy(),val_label_batch.squeeze().cpu().numpy()
+        values=[dc(p==k,g==k) for k in range(1,args.num_classes)]
+        dc_sum += np.mean(values)
+        organ_sum += values
     # 设置当前评估Dice（performance）：计算或取得 dc_sum / len(valloader)，供当前 val 中的后续语句使用。
     performance = dc_sum / len(valloader)
+    if organ_out is not None:organ_out.extend((organ_sum/len(valloader)).tolist())
     # 输出当前步骤的配置、指标或诊断信息，便于通过训练/测试日志追踪执行状态。
 
     # 输出当前步骤的配置、指标或诊断信息，便于通过训练/测试日志追踪执行状态。
@@ -409,7 +414,10 @@ for epoch in iterator:
     
     # 设置验证集平均Dice（avg_dcs）：计算或取得 val()，供当前 val 中的后续语句使用。
     val_begin = time.monotonic()
-    avg_dcs = val()
+    organ_dice=[]
+    avg_dcs = val(organ_out=organ_dice)
+    from research_diagnostics import append_epoch
+    append_epoch(snapshot_path,epoch+1,['RV','MYO','LV'],organ_dice,scope='validation_author')
         
     # 设置验证集平均Dice（avg_dcs）：计算或取得 float(avg_dcs)，供当前 val 中的后续语句使用。
     avg_dcs = float(avg_dcs)

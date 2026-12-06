@@ -218,7 +218,7 @@ class DiceLoss(nn.Module):
 
 
 # 定义 calculate_metric_percase 函数；形参决定调用者传入的数据、配置及可选行为，函数体负责完成该步骤。
-def calculate_metric_percase(pred, gt):
+def calculate_metric_percase(pred, gt, synapse_surface=False):
     pred[pred > 0] = 1
     gt[gt > 0] = 1
     # 检查条件 pred.sum() > 0 and gt.sum()>0；仅条件成立时进入下方分支，否则继续检查后续分支。
@@ -226,11 +226,16 @@ def calculate_metric_percase(pred, gt):
         # 设置Dice指标（dice）：根据预测和真实标签计算对应指标或训练损失；具体聚合及平滑规则由被调用函数实现。
         dice = metric.binary.dc(pred, gt)
         # 设置95% Hausdorff距离（hd95）：根据预测和真实标签计算对应指标或训练损失；具体聚合及平滑规则由被调用函数实现。
-        hd95 = metric.binary.hd95(pred, gt)
+        if synapse_surface and pred.ndim == 3:
+            from utils.synapse_surface import surface_metrics
+            hd95, asd = surface_metrics(pred, gt)
+        else:
+            hd95 = metric.binary.hd95(pred, gt)
         # 设置jaccard（jaccard）：计算或取得 metric.binary.jc(pred, gt)，供当前 calculate_metric_percase 中的后续语句使用。
         jaccard = metric.binary.jc(pred, gt)
         # 设置asd（asd）：计算或取得 metric.binary.assd(pred, gt)，供当前 calculate_metric_percase 中的后续语句使用。
-        asd = metric.binary.assd(pred, gt)
+        if not (synapse_surface and pred.ndim == 3):
+            asd = metric.binary.assd(pred, gt)
         # 结束当前函数并将 dice, hd95, jaccard, asd 返回调用者，作为后续计算或判断的输入。
         return dice, hd95, jaccard, asd
     # 检查条件 pred.sum() > 0 and gt.sum()==0；仅条件成立时进入下方分支，否则继续检查后续分支。
@@ -336,7 +341,7 @@ def test_single_volume(image, label, net, classes, patch_size=[256, 256], test_s
     for i in range(1, classes):
         if progress:
             stage('metric_organ_start label={}'.format(i))
-        metric_list.append(calculate_metric_percase(prediction == i, label == i))
+        metric_list.append(calculate_metric_percase(prediction == i, label == i, synapse_surface=(classes == 9)))
     stage('metrics_done')
 
     # 检查条件 test_save_path is not None；仅条件成立时进入下方分支，否则继续检查后续分支。

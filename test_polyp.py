@@ -114,18 +114,18 @@ if __name__ == '__main__':
         print('TEST_PREFLIGHT PASS: command, checkpoint metadata and data paths; model weights not loaded', flush=True)
         raise SystemExit(0)
     start_diagnostics()
-    print('TEST_STAGE model_build_cpu', flush=True)
+    print('TEST_STAGE model_build_and_cuda', flush=True)
     model = PVT_CASCADE(pretrained=False)
+    model.cuda()
     # 调用 model.cuda，执行当前 test_polyp.py 所需的操作；参数决定处理对象和行为。
     
     # 从 lib.file_load_audit 引入 audit_load，供本文件的test_polyp.py逻辑调用。
     from lib.file_load_audit import audit_load
     # 进入上下文 audit_load('segmentation_checkpoint', opt.pth_path, purpose='test', strict=True)；退出时由上下文管理器负责释放资源或恢复状态。
+    print('TEST_STAGE checkpoint_load_start', flush=True)
     with audit_load('segmentation_checkpoint', opt.pth_path, purpose='test', strict=True):
         # 将checkpoint中的参数映射到模型对应层；strict参数决定是否拒绝缺失或多余参数键。
         model.load_state_dict(torch.load(opt.pth_path, map_location='cpu'), strict=True)
-    print('TEST_STAGE checkpoint_loaded_cpu; moving model to CUDA', flush=True)
-    model.cuda()
     print('TEST_STAGE model_ready_cuda', flush=True)
     # 切换到评估模式，固定BatchNorm运行统计并关闭Dropout的随机行为；梯度是否启用另行控制。
     model.eval()

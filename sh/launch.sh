@@ -299,6 +299,7 @@ if [[ "$MODE" == test ]]; then
     exit "$status"
   fi
   if [[ "${TEST_CHECK_ONLY:-0}" == 1 ]]; then
+    if [[ "$CASCADE_QUEUE_WAIT" == 1 ]]; then echo "[ERROR] TEST_CHECK_ONLY cannot substitute for a queued test" >&2; exit 2; fi
     printf 'TEST_CHECK_ONLY=1: no inference started. LOG_FILE=%s\n' "$LOG_FILE"
     exit 0
   fi

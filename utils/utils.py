@@ -334,6 +334,8 @@ def test_single_volume(image, label, net, classes, patch_size=[256, 256], test_s
     stage('metrics_start')
     metric_list = []
     for i in range(1, classes):
+        if progress:
+            stage('metric_organ_start label={}'.format(i))
         metric_list.append(calculate_metric_percase(prediction == i, label == i))
     stage('metrics_done')
 

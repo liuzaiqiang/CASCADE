@@ -227,11 +227,11 @@ if __name__ == "__main__":
         sys.exit(0)
     from lib.test_preflight import start_diagnostics
     start_diagnostics()
-    print('TEST_STAGE model_build_cpu', flush=True)
+    print('TEST_STAGE model_build_and_cuda', flush=True)
     if args.model_variant == 'PVT-CASCADE':
-        net = PVT_CASCADE(n_class=args.num_classes, pretrained=False)
+        net = PVT_CASCADE(n_class=args.num_classes, pretrained=False).cuda()
     else:
-        net = TransCASCADE(config_vit, img_size=args.img_size, num_classes=config_vit.n_classes)
+        net = TransCASCADE(config_vit, img_size=args.img_size, num_classes=config_vit.n_classes).cuda()
 
 
     # 调用 os.makedirs，执行当前 inference 所需的操作；参数决定处理对象和行为。
@@ -243,11 +243,10 @@ if __name__ == "__main__":
     # 从 lib.file_load_audit 引入 audit_load，供本文件的inference逻辑调用。
     from lib.file_load_audit import audit_load
     # 进入上下文 audit_load('segmentation_checkpoint', snapshot, purpose='test', strict=True)；退出时由上下文管理器负责释放资源或恢复状态。
+    print('TEST_STAGE checkpoint_load_start', flush=True)
     with audit_load('segmentation_checkpoint', snapshot, purpose='test', strict=True):
         # 将checkpoint中的参数映射到模型对应层；strict参数决定是否拒绝缺失或多余参数键。
         net.load_state_dict(torch.load(snapshot, map_location='cpu'), strict=True)
-    print('TEST_STAGE checkpoint_loaded_cpu; moving model to CUDA', flush=True)
-    net = net.cuda()
     print('TEST_STAGE model_ready_cuda output=' + test_save_path, flush=True)
     # 调用 logging.basicConfig，执行当前 inference 所需的操作；参数决定处理对象和行为。
     logging.basicConfig(filename=os.path.join(test_save_path, "test.log"), level=logging.INFO, format='[%(asctime)s.%(msecs)03d] %(message)s', datefmt='%H:%M:%S')

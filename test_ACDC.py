@@ -41,15 +41,15 @@ def inference(args, model, testloader, test_save_path=None):
     # 进入上下文 torch.no_grad()；退出时由上下文管理器负责释放资源或恢复状态。
     with torch.no_grad():
         # 遍历 tqdm(enumerate(testloader))，每次将当前元素绑定给 i_batch, sampled_batch，然后执行循环体。
-        for i_batch, sampled_batch in tqdm(enumerate(testloader)):
+        for i_batch, sampled_batch in enumerate(testloader):
             # 设置h, w（h, w）：计算或取得 sampled_batch["image"].size()[2:]，供当前 inference 中的后续语句使用。
-            h, w = sampled_batch["image"].size()[2:]
             # 设置image, label, case_name（image, label, case_name）：计算或取得 sampled_batch["image"], sampled_batch["label"], sampled_batch['case_name'][0]，供当前 inference 中的后续语句使用。
             image, label, case_name = sampled_batch["image"], sampled_batch["label"], sampled_batch['case_name'][0]
             # 设置当前病例指标（metric_i）：计算或取得 test_single_volume(image, label, model, classes=args.num_classes, patch_size=[args.img_size, args.img_size],，供当前 inference 中的后续语句使用。
+            logging.info('TEST_CASE_START index=%d/%d case=%s shape=%s', i_batch+1, len(testloader), case_name, tuple(image.shape))
             metric_i = test_single_volume(image, label, model, classes=args.num_classes, patch_size=[args.img_size, args.img_size],
                                           # 设置test_save_path（test_save_path）：计算或取得 test_save_path, case=case_name, z_spacing=args.z_spacing)，供当前 inference 中的后续语句使用。
-                                          test_save_path=test_save_path, case=case_name, z_spacing=args.z_spacing)
+                                          test_save_path=test_save_path, case=case_name, z_spacing=args.z_spacing, progress=True)
             # 更新评估指标累计值（metric_list）：计算或取得 np.array(metric_i)，供当前 inference 中的后续语句使用。
             metric_list += np.array(metric_i)
             # 输出当前步骤的配置、指标或诊断信息，便于通过训练/测试日志追踪执行状态。
@@ -130,7 +130,10 @@ if __name__ == "__main__":
     # 注册命令行选项 --model_variant；类型、默认值及约束由本次调用定义，供训练或测试入口解析。
     parser.add_argument('--model_variant', choices=['PVT-CASCADE','TransCASCADE'], default='TransCASCADE')
     # 设置解析后的运行参数（args）：解析实际命令行参数；运行时显式参数覆盖默认配置。
+    parser.add_argument('--check_only', action='store_true', help='Validate command, checkpoint metadata and data paths without inference')
     args = parser.parse_args()
+    if args.img_size <= 0 or args.vit_patches_size <= 0:
+        parser.error('Invalid image or patch size')
     # 检查条件 not args.checkpoint；仅条件成立时进入下方分支，否则继续检查后续分支。
     if not args.checkpoint:
         # 调用 parser.error，执行当前 inference 所需的操作；参数决定处理对象和行为。
@@ -198,18 +201,10 @@ if __name__ == "__main__":
         config_vit.patches.grid = (int(args.img_size/args.vit_patches_size), int(args.img_size/args.vit_patches_size))
 
     # 检查条件 args.model_variant == 'PVT-CASCADE'；仅条件成立时进入下方分支，否则继续检查后续分支。
-    if args.model_variant == 'PVT-CASCADE':
-        # 设置分割网络（net）：将张量或模块转换到目标设备或数据类型，保证计算双方兼容。
-        net = PVT_CASCADE(n_class=args.num_classes, pretrained=False).cuda()
-    # 上述条件不成立时执行此备用分支。
-    else:
-        # 设置分割网络（net）：将张量或模块转换到目标设备或数据类型，保证计算双方兼容。
-        net = TransCASCADE(config_vit, img_size=args.img_size, num_classes=config_vit.n_classes).cuda()
-    #net = PVT_CASCADE(n_class=config_vit.n_classes).cuda()
-
-    # 从 lib.experiment_paths 引入 check_checkpoint，供本文件的inference逻辑调用。
     from lib.experiment_paths import check_checkpoint
     # 设置snapshot（snapshot）：计算或取得 check_checkpoint(args.checkpoint, {'model_variant': args.model_variant, 'img_size': args.img_size, 'num_classes': args.n，供当前 inference 中的后续语句使用。
+    from lib.test_preflight import validate_checkpoint_file, validate_volume_files, validate_output
+    args.checkpoint = str(validate_checkpoint_file(args.checkpoint))
     snapshot = check_checkpoint(args.checkpoint, {'model_variant': args.model_variant, 'img_size': args.img_size, 'num_classes': args.num_classes})
     # 检查条件 args.model_variant == 'TransCASCADE'；仅条件成立时进入下方分支，否则继续检查后续分支。
     if args.model_variant == 'TransCASCADE':
@@ -224,6 +219,21 @@ if __name__ == "__main__":
     from datetime import datetime
     # 设置test_save_path（test_save_path）：根据路径组成规则定位文件或目录；避免将公共输入与本次实验输出混淆。
     test_save_path = os.path.join(snapshot_path, 'evaluations', datetime.now().strftime('%Y%m%d%H%M%S%f'))
+
+    validate_volume_files(args.list_dir, args.volume_path, 'test')
+    validate_output(test_save_path)
+    if args.check_only:
+        print('TEST_PREFLIGHT PASS: command, checkpoint metadata and data paths; model weights not loaded', flush=True)
+        sys.exit(0)
+    from lib.test_preflight import start_diagnostics
+    start_diagnostics()
+    print('TEST_STAGE model_build_cpu', flush=True)
+    if args.model_variant == 'PVT-CASCADE':
+        net = PVT_CASCADE(n_class=args.num_classes, pretrained=False)
+    else:
+        net = TransCASCADE(config_vit, img_size=args.img_size, num_classes=config_vit.n_classes)
+
+
     # 调用 os.makedirs，执行当前 inference 所需的操作；参数决定处理对象和行为。
     os.makedirs(test_save_path, exist_ok=False)
     # 从 lib.experiment_paths 引入 record，供本文件的inference逻辑调用。
@@ -236,6 +246,9 @@ if __name__ == "__main__":
     with audit_load('segmentation_checkpoint', snapshot, purpose='test', strict=True):
         # 将checkpoint中的参数映射到模型对应层；strict参数决定是否拒绝缺失或多余参数键。
         net.load_state_dict(torch.load(snapshot, map_location='cpu'), strict=True)
+    print('TEST_STAGE checkpoint_loaded_cpu; moving model to CUDA', flush=True)
+    net = net.cuda()
+    print('TEST_STAGE model_ready_cuda output=' + test_save_path, flush=True)
     # 调用 logging.basicConfig，执行当前 inference 所需的操作；参数决定处理对象和行为。
     logging.basicConfig(filename=os.path.join(test_save_path, "test.log"), level=logging.INFO, format='[%(asctime)s.%(msecs)03d] %(message)s', datefmt='%H:%M:%S')
     # 调用 logging.getLogger，执行当前 inference 所需的操作；参数决定处理对象和行为。

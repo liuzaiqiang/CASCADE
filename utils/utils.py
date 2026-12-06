@@ -264,7 +264,14 @@ def calculate_dice_percase(pred, gt):
 
 
 # 定义 test_single_volume 函数；形参决定调用者传入的数据、配置及可选行为，函数体负责完成该步骤。
-def test_single_volume(image, label, net, classes, patch_size=[256, 256], test_save_path=None, case=None, z_spacing=1, save_png=False):
+def test_single_volume(image, label, net, classes, patch_size=[256, 256], test_save_path=None, case=None, z_spacing=1, save_png=False, progress=False):
+    # Only standalone tests opt into stage logs; training Top-N keeps quiet.
+    import time
+    started = time.monotonic()
+    def stage(message):
+        if progress:
+            print('TEST_STAGE case={} {} elapsed={:.1f}s'.format(case, message, time.monotonic()-started), flush=True)
+    stage('inference_start')
     # 设置image, label（image, label）：增加或移除指定的单元素维度，使数据匹配模型或指标接口的形状要求。
     image, label = image.squeeze(0).cpu().detach().numpy(), label.squeeze(0).cpu().detach().numpy()
     # 检查条件 len(image.shape) == 3；仅条件成立时进入下方分支，否则继续检查后续分支。
@@ -323,11 +330,11 @@ def test_single_volume(image, label, net, classes, patch_size=[256, 256], test_s
             # 设置prediction（prediction）：将张量转换为适合CPU指标、日志或数组处理的表示；detach用于脱离梯度图。
             prediction = out.cpu().detach().numpy()
     # 设置评估指标累计值（metric_list）：计算或取得 []，供当前 test_single_volume 中的后续语句使用。
+    stage('metrics_start')
     metric_list = []
-    # 遍历 range(1, classes)，每次将当前元素绑定给 i，然后执行循环体。
     for i in range(1, classes):
-        # 将本次结果追加到 metric_list，保留现有列表记录供后续汇总。
         metric_list.append(calculate_metric_percase(prediction == i, label == i))
+    stage('metrics_done')
 
     # 检查条件 test_save_path is not None；仅条件成立时进入下方分支，否则继续检查后续分支。
     if test_save_path is not None:
@@ -335,6 +342,7 @@ def test_single_volume(image, label, net, classes, patch_size=[256, 256], test_s
         # 导入 os，使后续代码可以访问对应库的接口。
         import os
         # 遍历 (("pred", prediction), ("img", image), ("gt", label))，每次将当前元素绑定给 name, volume，然后执行循环体。
+        stage("nifti_write_start")
         for name, volume in (("pred", prediction), ("img", image), ("gt", label)):
             # 设置itk（itk）：计算或取得 sitk.GetImageFromArray(volume.astype(np.float32, copy=False))，供当前 test_single_volume 中的后续语句使用。
             itk = sitk.GetImageFromArray(volume.astype(np.float32, copy=False))
@@ -344,7 +352,9 @@ def test_single_volume(image, label, net, classes, patch_size=[256, 256], test_s
             sitk.WriteImage(itk, os.path.join(test_save_path, case + "_" + name + ".nii.gz"))
             del itk
         # 检查条件 save_png and image.ndim == 3；仅条件成立时进入下方分支，否则继续检查后续分支。
+        stage('nifti_write_done')
         if save_png and image.ndim == 3:
+            stage('png_write_start slices={}'.format(image.shape[0]))
             # 导入 matplotlib.pyplot as plt，使后续代码可以访问对应库的接口。
             import matplotlib.pyplot as plt
             # 导入 matplotlib.colors as mcolors，使后续代码可以访问对应库的接口。
@@ -359,6 +369,8 @@ def test_single_volume(image, label, net, classes, patch_size=[256, 256], test_s
             organs = ['aorta', 'gallbladder', 'left kidney', 'right kidney', 'liver', 'pancreas', 'spleen', 'stomach']
             # 遍历 range(image.shape[0])，每次将当前元素绑定给 index，然后执行循环体。
             for index in range(image.shape[0]):
+                if index and index % 25 == 0:
+                    stage('png_progress slices={}/{}'.format(index, image.shape[0]))
                 # 遍历 (("gt", label[index]), ("pred", prediction[index]))，每次将当前元素绑定给 name, labels，然后执行循环体。
                 for name, labels in (("gt", label[index]), ("pred", prediction[index])):
                     # 设置fig（fig）：计算或取得 overlay_masks(image[index], [labels == i for i in range(1, classes)],，供当前 test_single_volume 中的后续语句使用。
@@ -373,6 +385,7 @@ def test_single_volume(image, label, net, classes, patch_size=[256, 256], test_s
                     finally:
                         # 调用 plt.close，执行当前 test_single_volume 所需的操作；参数决定处理对象和行为。
                         plt.close(fig)
+            stage('png_write_done')
     # 结束当前函数并将 metric_list 返回调用者，作为后续计算或判断的输入。
     return metric_list
 

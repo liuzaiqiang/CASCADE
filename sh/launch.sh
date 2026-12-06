@@ -9,6 +9,14 @@ MODE="${1:?train or test}"
 # 设置 FAMILY，供后续路径解析、参数传递或状态判断使用；右侧表达式决定实际值。
 FAMILY="${2:?synapse, acdc or polyp}"
 shift 2
+if [[ "$MODE" == test ]]; then
+  export MPLBACKEND="${MPLBACKEND:-Agg}" PYTHONFAULTHANDLER=1
+  if [[ "${1:-}" == --help || "${1:-}" == -h ]]; then
+    printf "Usage: CHECKPOINT=/absolute/run/model.pth CUDA_DEVICE=0 bash sh/start_test_%s.sh [Python options]\n" "$FAMILY"
+    printf "CHECKPOINT must sit beside config.json. Synapse/ACDC: MODEL_VARIANT=PVT-CASCADE or TransCASCADE, IMG_SIZE matches training. Polyp: POLYP_PROTOCOL=paper or internal, DATASET_NAME=all or actual dataset. Synapse: SAVE_PNG=0 disables PNG, TEST_NUM_WORKERS=0 avoids shared memory. TEST_CHECK_ONLY=1 validates without inference. TEST_TRACEBACK_SECONDS=120 enables periodic Python stack dumps.\n"
+    exit 0
+  fi
+fi
 # 先拒绝非法阶段，避免误入测试分支或者在后台执行非预期命令。
 # 校验当前配置或文件状态，条件不满足时按脚本定义的失败策略处理。
 [[ "$MODE" == train || "$MODE" == test ]] || { echo "Unsupported mode: $MODE" >&2; exit 2; }
@@ -119,8 +127,10 @@ case "$FAMILY" in
     ENTRY=test_synapse.py
 # 任务专属参数通过数组追加，保证其真正传入对应argparse入口；测试必须提供指定权重，不能依据测试结果自动挑选候选权重。
     # 设置 ARGS，供后续路径解析、参数传递或状态判断使用；右侧表达式决定实际值。
-    ARGS=(--checkpoint "${CHECKPOINT:?explicit checkpoint required}")
+    ARGS=(--checkpoint "${CHECKPOINT:-}")
     # 判断此条件是否成立，按结果进入对应分支；不满足则继续备用处理。
+    [[ "${SAVE_PNG:-0}" =~ ^[01]$ ]] || { echo "SAVE_PNG must be 0 or 1" >&2; exit 2; }
+    ARGS+=(--test_num_workers "${TEST_NUM_WORKERS:-0}")
     if [[ "${SAVE_PNG:-0}" == 1 ]]; then ARGS+=(--save_png); fi
     # 判断此条件是否成立，按结果进入对应分支；不满足则继续备用处理。
     if [[ "${SMOKE_TEST:-0}" == 1 ]]; then ARGS+=(--smoke_test --max_cases "${MAX_TEST_CASES:-1}"); fi
@@ -147,7 +157,7 @@ case "$FAMILY" in
     # 设置 ENTRY，供后续路径解析、参数传递或状态判断使用；右侧表达式决定实际值。
     ENTRY=test_ACDC.py
     # 设置 ARGS，供后续路径解析、参数传递或状态判断使用；右侧表达式决定实际值。
-    ARGS=(--checkpoint "${CHECKPOINT:?explicit checkpoint required}")
+    ARGS=(--checkpoint "${CHECKPOINT:-}")
   fi
   ;;
  polyp)
@@ -209,7 +219,7 @@ case "$FAMILY" in
     COMMON=(--dataset_name "$DATASET_NAME" --testsize "$IMG_SIZE" --data_root "$POLYP_ROOT")
 # 任务专属参数通过数组追加，保证其真正传入对应argparse入口；测试必须提供指定权重，不能依据测试结果自动挑选候选权重。
     # 设置 ARGS，供后续路径解析、参数传递或状态判断使用；右侧表达式决定实际值。
-    ARGS=(--pth_path "${CHECKPOINT:?explicit checkpoint required}" --output_dir "${OUTPUT_DIR:-$PROJECT_DIR/predictions/$(date +%Y%m%d%H%M%S%N)}" --polyp_protocol "$POLYP_PROTOCOL")
+    ARGS=(--pth_path "${CHECKPOINT:-}" --output_dir "${OUTPUT_DIR:-$PROJECT_DIR/predictions/$(date +%Y%m%d%H%M%S%N)}" --polyp_protocol "$POLYP_PROTOCOL")
     # 判断此条件是否成立，按结果进入对应分支；不满足则继续备用处理。
     if [[ "$POLYP_PROTOCOL" == paper && -n "${PAPER_POLYP_ROOT:-}" ]]; then ARGS+=(--paper_root "$PAPER_POLYP_ROOT"); fi
   fi
@@ -266,6 +276,23 @@ fi
  # 将当前参数、状态或错误写入日志，便于定位执行到哪一步。
  printf 'COMMAND:'; printf ' %q' "$PYTHON_BIN" -u "$ENTRY" "${COMMON[@]}" "${ARGS[@]}" "$@"; printf '\n'
 } | tee -a "$LOG_FILE"
+# Test preflight uses the actual Python parser, including appended overrides.
+if [[ "$MODE" == test ]]; then
+  if "$PYTHON_BIN" -c 'import runpy,sys; sys.argv=sys.argv[1:]+["--check_only"]; runpy.run_path(sys.argv[0], run_name="__main__")' "$ENTRY" "${COMMON[@]}" "${ARGS[@]}" "$@" >> "$LOG_FILE" 2>&1; then
+    printf '[INFO] TEST_PREFLIGHT passed; see %s\n' "$LOG_FILE"
+  else
+    status=$?
+    printf '%s\n' "$status" > "$LOG_DIR/$RUN_ID.exit_code"
+    printf '[ERROR] TEST_PREFLIGHT failed (exit=%s). Check CHECKPOINT/config.json, model, size, protocol and data paths.\n' "$status" >&2
+    tail -n 35 "$LOG_FILE" >&2
+    printf 'HELP: bash sh/start_test_%s.sh --help\n' "$FAMILY" >&2
+    exit "$status"
+  fi
+  if [[ "${TEST_CHECK_ONLY:-0}" == 1 ]]; then
+    printf 'TEST_CHECK_ONLY=1: no inference started. LOG_FILE=%s\n' "$LOG_FILE"
+    exit 0
+  fi
+fi
 # CUDA及多器官指标预检不在后台执行：依赖不兼容时立即显示错误并返回非零退出码。
 # 判断此条件是否成立，按结果进入对应分支；不满足则继续备用处理。
 # 多器官任务在启动前使用同一个实际Python解释器执行ASSD数值回归，避免训练数小时后首次入榜才发现依赖异常。
@@ -307,6 +334,26 @@ else
   tail -n 20 "$LOG_FILE" >&2
   # 终止当前脚本并返回状态码，避免在前置条件失败后继续执行。
   exit "$status"
+fi
+# Standalone tests need a living parent to reap the Python process and record its real exit status.
+# Queue tests retain the existing wait path. Training is unchanged.
+if [[ "$MODE" == test && "$CASCADE_QUEUE_WAIT" == 0 ]]; then
+  nohup bash "$PROJECT_DIR/sh/test_supervisor.sh" "$LOG_FILE" "$PID_FILE" "$LOG_DIR/$RUN_ID.exit_code" "$PYTHON_BIN" -u "$ENTRY" "${COMMON[@]}" "${ARGS[@]}" "$@" >> "$LOG_FILE" 2>&1 < /dev/null &
+  SUPERVISOR=$!
+  printf '%s\n' "$SUPERVISOR" > "$LOG_DIR/$RUN_ID.supervisor.pid"
+  for ((attempt=0; attempt<100; attempt++)); do
+    [[ -s "$PID_FILE" ]] && break
+    kill -0 "$SUPERVISOR" 2>/dev/null || break
+    sleep 0.02
+  done
+  if [[ ! -s "$PID_FILE" ]]; then
+    printf '[ERROR] Test supervisor did not report Python PID; see %s\n' "$LOG_FILE" >&2
+    exit 1
+  fi
+  PID="$(cat "$PID_FILE")"
+  printf 'RUN_ID=%s\nPID=%s\nPID_FILE=%s\nLOG_FILE=%s\nEXIT_CODE_FILE=%s\nSUPERVISOR_PID=%s\n' "$RUN_ID" "$PID" "$PID_FILE" "$LOG_FILE" "$LOG_DIR/$RUN_ID.exit_code" "$SUPERVISOR"
+  printf 'VIEW_LOG: tail -f %q\n' "$LOG_FILE"
+  exit 0
 fi
 # nohup 忽略 SIGHUP；-u 关闭 Python 输出缓冲；标准输入断开终端，stdout/stderr 合并追加到同一日志。
 # 不使用管道、不套额外后台 shell，$! 即 nohup exec 后实际 Python 进程的 PID，而非 tee 或包装 shell 的 PID。

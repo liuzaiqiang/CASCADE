@@ -41,7 +41,10 @@ if __name__ == '__main__':
     # 注册命令行选项 --allow_candidate_checkpoint；类型、默认值及约束由本次调用定义，供训练或测试入口解析。
     parser.add_argument('--allow_candidate_checkpoint', action='store_true', help='explicit diagnostic evaluation of a retained Top-N candidate; not the paper best')
     # 设置解析后的运行参数（opt）：解析实际命令行参数；运行时显式参数覆盖默认配置。
+    parser.add_argument('--check_only', action='store_true', help='Validate command, checkpoint metadata and data paths without inference')
     opt = parser.parse_args()
+    if opt.testsize <= 0:
+        parser.error('Invalid image size')
     # 从 lib.experiment_paths 引入 check_checkpoint，供本文件的test_polyp.py逻辑调用。
     from lib.experiment_paths import check_checkpoint
     # 从 pathlib 引入 Path，供本文件的test_polyp.py逻辑调用。
@@ -55,6 +58,8 @@ if __name__ == '__main__':
     # 设置expected_dataset（expected_dataset）：计算或取得 PAPER_DATASET if opt.polyp_protocol == 'paper' else opt.dataset_name，供当前 test_polyp.py 中的后续语句使用。
     expected_dataset = PAPER_DATASET if opt.polyp_protocol == 'paper' else opt.dataset_name
     # 设置opt.pth_path（opt.pth_path）：计算或取得 check_checkpoint(opt.pth_path, {'img_size': opt.testsize, 'dataset_name': expected_dataset})，供当前 test_polyp.py 中的后续语句使用。
+    from lib.test_preflight import validate_checkpoint_file, validate_output, start_diagnostics
+    opt.pth_path = str(validate_checkpoint_file(opt.pth_path))
     opt.pth_path = check_checkpoint(opt.pth_path, {'img_size': opt.testsize, 'dataset_name': expected_dataset})
     # 设置模型或运行配置（config）：读取指定文件中的数据或权重；文件格式、路径及键名必须与调用约定一致。
     config = json.loads((Path(opt.pth_path).parent / 'config.json').read_text(encoding='utf-8'))
@@ -94,9 +99,24 @@ if __name__ == '__main__':
     #torch.cuda.set_device(0)  # set your gpu device
     
     # 设置分割网络（model）：计算或取得 PVT_CASCADE(pretrained=False)，供当前 test_polyp.py 中的后续语句使用。
+    # Validate every selected dataset before GPU allocation, including the internal protocol.
+    for dataset in names:
+        root = (Path(opt.paper_root) / 'cascade_polyp_TestDataset' / dataset if opt.polyp_protocol == 'paper'
+                else Path(opt.data_root) / dataset / 'test')
+        count = len(pair_index(root))
+        if opt.polyp_protocol == 'paper' and count != config['paper_counts'][dataset]:
+            raise ValueError('Unexpected paper test count: ' + dataset)
+        validate_output(Path(opt.output_dir) / dataset)
+        print('TEST_DATA_READY dataset={} pairs={} root={}'.format(dataset, count, root), flush=True)
+    if (Path(opt.output_dir) / 'summary.csv').exists():
+        raise ValueError('Test summary already exists; choose a new OUTPUT_DIR')
+    if opt.check_only:
+        print('TEST_PREFLIGHT PASS: command, checkpoint metadata and data paths; model weights not loaded', flush=True)
+        raise SystemExit(0)
+    start_diagnostics()
+    print('TEST_STAGE model_build_cpu', flush=True)
     model = PVT_CASCADE(pretrained=False)
     # 调用 model.cuda，执行当前 test_polyp.py 所需的操作；参数决定处理对象和行为。
-    model.cuda()
     
     # 从 lib.file_load_audit 引入 audit_load，供本文件的test_polyp.py逻辑调用。
     from lib.file_load_audit import audit_load
@@ -104,6 +124,9 @@ if __name__ == '__main__':
     with audit_load('segmentation_checkpoint', opt.pth_path, purpose='test', strict=True):
         # 将checkpoint中的参数映射到模型对应层；strict参数决定是否拒绝缺失或多余参数键。
         model.load_state_dict(torch.load(opt.pth_path, map_location='cpu'), strict=True)
+    print('TEST_STAGE checkpoint_loaded_cpu; moving model to CUDA', flush=True)
+    model.cuda()
+    print('TEST_STAGE model_ready_cuda', flush=True)
     # 切换到评估模式，固定BatchNorm运行统计并关闭Dropout的随机行为；梯度是否启用另行控制。
     model.eval()
     # 导入 csv，使后续代码可以访问对应库的接口。
@@ -161,6 +184,8 @@ if __name__ == '__main__':
         # No accumulation of large prediction/GT arrays in memory.
         # 遍历 range(num1)，每次将当前元素绑定给 i，然后执行循环体。
         for i in range(num1):
+            if i == 0 or i % 25 == 0:
+                print('TEST_PROGRESS dataset={} completed={}/{}'.format(_data_name, i, num1), flush=True)
             # 设置image, gt, name（image, gt, name）：计算或取得 test_loader.load_data()，供当前 test_polyp.py 中的后续语句使用。
             image, gt, name = test_loader.load_data()
             # 设置真实掩膜（gt）：计算或取得 np.asarray(gt, np.float32)，供当前 test_polyp.py 中的后续语句使用。
@@ -240,6 +265,7 @@ if __name__ == '__main__':
             # 调用 writer.writerows，执行当前 test_polyp.py 所需的操作；参数决定处理对象和行为。
             writer.writerows(rows)
         # 将本次结果追加到 summary，保留现有列表记录供后续汇总。
+        print('TEST_PROGRESS dataset={} completed={}/{}'.format(_data_name, num1, num1), flush=True)
         summary.append((_data_name, num1, DSC/num1, JACARD/num1))
         # 输出当前步骤的配置、指标或诊断信息，便于通过训练/测试日志追踪执行状态。
         print('Dice Score: ' + str(DSC/num1))

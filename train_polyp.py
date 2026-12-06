@@ -6,8 +6,8 @@ import os
 import numpy as np
 # 导入 argparse，使后续代码可以访问对应库的接口。
 import argparse
-# 从 datetime 引入 datetime，供本文件的train_polyp.py逻辑调用。
-from datetime import datetime
+import time
+import sys
 # 导入 logging，使后续代码可以访问对应库的接口。
 import logging
 
@@ -27,8 +27,8 @@ import matplotlib.pyplot as plt
 from lib.networks import PVT_CASCADE
 # 从 utils.dataloader 引入 get_loader, test_dataset，供本文件的train_polyp.py逻辑调用。
 from utils.dataloader import get_loader, test_dataset
-# 从 utils.utils 引入 clip_gradient, adjust_lr, AvgMeter，供本文件的train_polyp.py逻辑调用。
-from utils.utils import clip_gradient, adjust_lr, AvgMeter
+# 从 utils.utils 引入梯度裁剪和学习率调整函数。
+from utils.utils import clip_gradient, adjust_lr
 # 从 utils.polyp_candidate_selection 引入 PolypTopN, validate_polyp_topk, atomic_checkpoint，供本文件的train_polyp.py逻辑调用。
 from utils.polyp_candidate_selection import PolypTopN, validate_polyp_topk, atomic_checkpoint
 
@@ -127,12 +127,11 @@ def test(model, path, dataset):
 def train(train_loader, model, optimizer, epoch, test_path, model_name = 'PVT-CASCADE'):
     # 切换到训练模式，使BatchNorm与Dropout按训练行为工作；不等同于启用梯度计算。
     model.train()
+    epoch_begin = time.monotonic()
     # 声明 best 使用模块级状态，使函数内赋值能够更新同一变量。
     global best
     # 设置size_rates（size_rates）：计算或取得 [0.75, 1, 1.25]，供当前 train 中的后续语句使用。
     size_rates = [0.75, 1, 1.25] 
-    # 设置loss_record（loss_record）：计算或取得 AvgMeter()，供当前 train 中的后续语句使用。
-    loss_record = AvgMeter()
     # 设置epoch_loss_sum（epoch_loss_sum）：计算或取得 0.0，供当前 train 中的后续语句使用。
     epoch_loss_sum = 0.0
     # 设置epoch_samples（epoch_samples）：计算或取得 0，供当前 train 中的后续语句使用。
@@ -191,22 +190,6 @@ def train(train_loader, model, optimizer, epoch, test_path, model_name = 'PVT-CA
             epoch_loss_sum += loss.item() * images.shape[0]
             # 更新epoch_samples（epoch_samples）：计算或取得 images.shape[0]，供当前 train 中的后续语句使用。
             epoch_samples += images.shape[0]
-            # ---- recording loss ----
-            # 检查条件 rate == 1；仅条件成立时进入下方分支，否则继续检查后续分支。
-            if rate == 1:
-                # 调用 loss_record.update，执行当前 train 所需的操作；参数决定处理对象和行为。
-                loss_record.update(loss.data, opt.batchsize)
-                
-        # ---- train visualization ----
-        # 检查条件 i % 20 == 0 or i == total_step；仅条件成立时进入下方分支，否则继续检查后续分支。
-        if i % 20 == 0 or i == total_step:
-            # 输出当前步骤的配置、指标或诊断信息，便于通过训练/测试日志追踪执行状态。
-            print('{} Epoch [{:03d}/{:03d}], Step [{:04d}/{:04d}], '
-                  ' loss: {:0.4f}]'.
-                  # 调用 format，执行当前 train 所需的操作；参数决定处理对象和行为。
-                  format(datetime.now(), epoch, opt.epoch, i, total_step,
-                         # 调用 loss_record.show，执行当前 train 所需的操作；参数决定处理对象和行为。
-                         loss_record.show()))
     # save model 
     # 设置输出保存目录（save_path）：计算或取得 (opt.train_save)，供当前 train 中的后续语句使用。
     save_path = (opt.train_save)
@@ -221,11 +204,13 @@ def train(train_loader, model, optimizer, epoch, test_path, model_name = 'PVT-CA
     # 设置本轮平均训练损失（epoch_loss）：计算或取得 epoch_loss_sum / epoch_samples，供当前 train 中的后续语句使用。
     epoch_loss = epoch_loss_sum / epoch_samples
     # 输出当前步骤的配置、指标或诊断信息，便于通过训练/测试日志追踪执行状态。
-    logging.info('EPOCH_TRAIN epoch=%d mean_multiscale_loss=%.8f sample_updates=%d', epoch, epoch_loss, epoch_samples)
+    logging.info('EPOCH_TRAIN epoch=%d total_epochs=%d mean_multiscale_loss=%.8f lr=%.8g sample_updates=%d seconds=%.3f',
+                 epoch, opt.epoch, epoch_loss, optimizer.param_groups[0]['lr'], epoch_samples, time.monotonic()-epoch_begin)
     # 检查条件 opt.save_last and epoch == opt.epoch；仅条件成立时进入下方分支，否则继续检查后续分支。
     if opt.save_last and epoch == opt.epoch:
         # 将当前模型参数写入指定权重文件；保存位置及覆盖策略由此处参数决定，便于后续严格加载。
         torch.save(model.state_dict(), os.path.join(save_path, 'last.pth'))
+        logging.info('Saved final last.pth epoch=%d', epoch)
     # 严格复现作者：paper用五个测试集的逐图Soft Dice选best；不是独立盲测。
     # internal为显式非论文对照协议，仅使用独立val。
 
@@ -234,6 +219,7 @@ def train(train_loader, model, optimizer, epoch, test_path, model_name = 'PVT-CA
    
     # 检查条件 (epoch + 1) % 1 == 0；仅条件成立时进入下方分支，否则继续检查后续分支。
     if (epoch + 1) % 1 == 0:
+        val_begin = time.monotonic()
         # 设置total_dice（total_dice）：计算或取得 0，供当前 train 中的后续语句使用。
         total_dice = 0
         # 设置total_images（total_images）：计算或取得 0，供当前 train 中的后续语句使用。
@@ -253,9 +239,7 @@ def train(train_loader, model, optimizer, epoch, test_path, model_name = 'PVT-CA
             # 设置dataset_metrics[dataset]（dataset_metrics[dataset]）：初始化容器，随后按需要填充数据或记录。
             dataset_metrics[dataset] = {'soft_dice': float(dataset_dice), 'count': int(n_images)}
             # 输出当前步骤的配置、指标或诊断信息，便于通过训练/测试日志追踪执行状态。
-            logging.info('epoch: {}, dataset: {}, dice: {}'.format(epoch, dataset, dataset_dice))
             # 输出当前步骤的配置、指标或诊断信息，便于通过训练/测试日志追踪执行状态。
-            print(dataset, ': ', dataset_dice)
             # 将本次结果追加到 dict_plot[dataset]，保留现有列表记录供后续汇总。
             dict_plot[dataset].append(dataset_dice)
         # 设置样本数加权的平均Soft Dice（meandice）：计算或取得 total_dice/total_images，供当前 train 中的后续语句使用。
@@ -267,9 +251,12 @@ def train(train_loader, model, optimizer, epoch, test_path, model_name = 'PVT-CA
         # 将本次结果追加到 dict_plot['test']，保留现有列表记录供后续汇总。
         dict_plot['test'].append(meandice)
         # 输出当前步骤的配置、指标或诊断信息，便于通过训练/测试日志追踪执行状态。
-        print('Selection mean soft Dice ({}): {}'.format(opt.selection_split, meandice))
         # 输出当前步骤的配置、指标或诊断信息，便于通过训练/测试日志追踪执行状态。
-        logging.info('Selection mean soft Dice (%s): %s', opt.selection_split, meandice)
+        # 五个数据集的指标合并为一行；原有加权规则及逐集数据记录保持不变。
+        per_dataset = ' '.join('{}={:.6f}'.format(name, item['soft_dice'])
+                               for name, item in dataset_metrics.items())
+        logging.info('EPOCH_VAL epoch=%d total_epochs=%d split=%s soft_dice=%.6f previous_best=%.6f seconds=%.3f | %s',
+                     epoch, opt.epoch, opt.selection_split, meandice, best, time.monotonic()-val_begin, per_dataset)
         # 检查条件 meandice > best；仅条件成立时进入下方分支，否则继续检查后续分支。
         if meandice > best:
             # 输出当前步骤的配置、指标或诊断信息，便于通过训练/测试日志追踪执行状态。
@@ -296,7 +283,6 @@ def train(train_loader, model, optimizer, epoch, test_path, model_name = 'PVT-CA
                 message = 'POLYP_TOPN_ENTER epoch={} dice={:.8f} rank={} checkpoint={} evicted_deleted={}'.format(
                     epoch, meandice, event['rank_on_entry'], event['checkpoint'], event['evicted_checkpoints'])
                 # 输出当前步骤的配置、指标或诊断信息，便于通过训练/测试日志追踪执行状态。
-                print(message, flush=True)
                 # 输出当前步骤的配置、指标或诊断信息，便于通过训练/测试日志追踪执行状态。
                 logging.info(message)
     
@@ -477,6 +463,8 @@ if __name__ == '__main__':
                         format='[%(asctime)s-%(filename)s-%(levelname)s:%(message)s]',
                         # 设置level（level）：计算或取得 logging.INFO, filemode='a', datefmt='%Y-%m-%d %I:%M:%S %p')，供当前 train 中的后续语句使用。
                         level=logging.INFO, filemode='a', datefmt='%Y-%m-%d %I:%M:%S %p')
+    # 文件与nohup日志同步记录，不再对同一指标额外print。
+    logging.getLogger().addHandler(logging.StreamHandler(sys.stdout))
 
     # ---- build models ----
     #torch.cuda.set_device(2)  # set your gpu device
@@ -517,8 +505,6 @@ if __name__ == '__main__':
     train_loader = get_loader(image_root, gt_root, batchsize=opt.batchsize, trainsize=opt.img_size,
                               # 设置augmentation（augmentation）：计算或取得 opt.augmentation, num_workers=opt.num_workers)，供当前 train 中的后续语句使用。
                               augmentation=opt.augmentation, num_workers=opt.num_workers)
-    # 设置total_step（total_step）：计算或取得 len(train_loader)，供当前 train 中的后续语句使用。
-    total_step = len(train_loader)
     # 从 lib.experiment_paths 引入 record_model_runtime，供本文件的train逻辑调用。
     from lib.experiment_paths import record_model_runtime
     # 调用 record_model_runtime，执行当前 train 所需的操作；参数决定处理对象和行为。

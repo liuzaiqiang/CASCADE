@@ -12,8 +12,6 @@ import sys
 import time
 # 导入 numpy as np，使后续代码可以访问对应库的接口。
 import numpy as np
-# 从 tqdm 引入 tqdm，供本文件的trainer.py逻辑调用。
-from tqdm import tqdm
 
 # 导入 torch，使后续代码可以访问对应库的接口。
 import torch
@@ -76,7 +74,7 @@ def inference(args, model, best_performance):
     # 进入上下文 read_only_evaluation(model)；退出时由上下文管理器负责释放资源或恢复状态。
     with read_only_evaluation(model):
         # 遍历 tqdm(loader)，每次将当前元素绑定给 sample，然后执行循环体。
-        for sample in tqdm(loader):
+        for sample in loader:
             # 设置result（result）：计算或取得 val_single_volume(sample["image"], sample["label"], model,，供当前 inference 中的后续语句使用。
             result = val_single_volume(sample["image"], sample["label"], model,
                                        # 设置classes（classes）：计算或取得 args.num_classes, patch_size=[args.img_size]*2,，供当前 inference 中的后续语句使用。
@@ -119,7 +117,7 @@ def evaluate_full_metrics(args, model, epoch):
     # 进入上下文 read_only_evaluation(model)；退出时由上下文管理器负责释放资源或恢复状态。
     with read_only_evaluation(model):
         # 遍历 tqdm(evaluation_loader(args), desc="Top-N full evaluation")，每次将当前元素绑定给 sample，然后执行循环体。
-        for sample in tqdm(evaluation_loader(args), desc="Top-N full evaluation"):
+        for sample in evaluation_loader(args):
             # 设置case（case）：计算或取得 sample["case_name"][0]，供当前 evaluate_full_metrics 中的后续语句使用。
             case = sample["case_name"][0]
             # 设置result（result）：计算或取得 test_single_volume(sample["image"], sample["label"], model,，供当前 evaluate_full_metrics 中的后续语句使用。
@@ -135,7 +133,7 @@ def evaluate_full_metrics(args, model, epoch):
             # 将本次结果追加到 per_case，保留现有列表记录供后续汇总。
             per_case.append({"case": case, "per_class": values.tolist()})
             # 输出当前步骤的配置、指标或诊断信息，便于通过训练/测试日志追踪执行状态。
-            logging.info("SYNAPSE_TOPK_CASE epoch=%d case=%s metrics=%s", epoch, case, values.tolist())
+            # 病例及器官明细仍随入榜结果写入 history.jsonl，不逐病例打印训练日志。
     # 检查条件 len(case_metrics) != 12；仅条件成立时进入下方分支，否则继续检查后续分支。
     if len(case_metrics) != 12:
         # 显式抛出异常 RuntimeError("Incomplete full evaluation")，停止当前无效流程，保留报错信息供排查。
@@ -287,7 +285,7 @@ def trainer_synapse(args, model, snapshot_path):
         # 调用 write_board，执行当前 worker_init_fn 所需的操作；参数决定处理对象和行为。
         write_board(run_dir / 'synapse_topk_manifest.json', candidates, args)
     # 设置iterator（iterator）：计算或取得 tqdm(range(max_epoch), ncols=70)，供当前 worker_init_fn 中的后续语句使用。
-    iterator = tqdm(range(max_epoch), ncols=70)
+    iterator = range(max_epoch)
     # 遍历 iterator，每次将当前元素绑定给 epoch_num，然后执行循环体。
     for epoch_num in iterator:
         # 切换到训练模式，使BatchNorm与Dropout按训练行为工作；不等同于启用梯度计算。
@@ -299,7 +297,6 @@ def trainer_synapse(args, model, snapshot_path):
         # 设置epoch_samples（epoch_samples）：计算或取得 0，供当前 worker_init_fn 中的后续语句使用。
         epoch_samples = 0
         # 调用 torch.cuda.reset_peak_memory_stats，执行当前 worker_init_fn 所需的操作；参数决定处理对象和行为。
-        torch.cuda.reset_peak_memory_stats()
         
         # 遍历 enumerate(trainloader)，每次将当前元素绑定给 i_batch, sampled_batch，然后执行循环体。
         for i_batch, sampled_batch in enumerate(trainloader):
@@ -374,34 +371,6 @@ def trainer_synapse(args, model, snapshot_path):
 
             # 设置全局优化迭代计数（iter_num）：计算或取得 iter_num + 1，供当前 worker_init_fn 中的后续语句使用。
             iter_num = iter_num + 1
-            # 调用 writer.add_scalar，执行当前 worker_init_fn 所需的操作；参数决定处理对象和行为。
-            writer.add_scalar('info/lr', lr_, iter_num)
-            # 调用 writer.add_scalar，执行当前 worker_init_fn 所需的操作；参数决定处理对象和行为。
-            writer.add_scalar('info/total_loss', loss, iter_num)
-            
-
-            # 检查条件 iter_num % 20 == 0；仅条件成立时进入下方分支，否则继续检查后续分支。
-            if iter_num % 20 == 0:
-                # 输出当前步骤的配置、指标或诊断信息，便于通过训练/测试日志追踪执行状态。
-                logging.info('iteration %d, epoch %d : loss : %f, lr: %f' % (iter_num, epoch_num, loss.item(), lr_))
-                # 设置输入图像（image）：计算或取得 image_batch[0, 0:1, :, :]，供当前 worker_init_fn 中的后续语句使用。
-                image = image_batch[0, 0:1, :, :]
-                # 设置输入图像（image）：计算或取得 (image - image.min()) / (image.max() - image.min()).clamp_min(1e-8)，供当前 worker_init_fn 中的后续语句使用。
-                image = (image - image.min()) / (image.max() - image.min()).clamp_min(1e-8)
-                # 调用 writer.add_image，执行当前 worker_init_fn 所需的操作；参数决定处理对象和行为。
-                writer.add_image('train/Image', image, iter_num)
-                # 设置四头融合前后模型输出（outputs）：将logits转换为相应的概率或归一化权重，归一化维度由调用参数决定。
-                outputs = torch.argmax(torch.softmax(outputs, dim=1), dim=1, keepdim=True)
-                # 调用 writer.add_image，执行当前 worker_init_fn 所需的操作；参数决定处理对象和行为。
-                writer.add_image('train/Prediction', outputs[0, ...] * 50, iter_num)
-                # 设置labs（labs）：增加或移除指定的单元素维度，使数据匹配模型或指标接口的形状要求。
-                labs = label_batch[0, ...].unsqueeze(0) * 50
-                # 调用 writer.add_image，执行当前 worker_init_fn 所需的操作；参数决定处理对象和行为。
-                writer.add_image('train/GroundTruth', labs, iter_num)
-     
-        
-        # 输出当前步骤的配置、指标或诊断信息，便于通过训练/测试日志追踪执行状态。
-        logging.info('iteration %d, epoch %d : loss : %f, lr: %f' % (iter_num, epoch_num, loss.item(), lr_))
         # 检查条件 not epoch_samples；仅条件成立时进入下方分支，否则继续检查后续分支。
         if not epoch_samples:
             # 显式抛出异常 RuntimeError('No training samples processed')，停止当前无效流程，保留报错信息供排查。
@@ -409,7 +378,11 @@ def trainer_synapse(args, model, snapshot_path):
         # 设置本轮平均训练损失（epoch_loss）：计算或取得 epoch_loss_sum / epoch_samples，供当前 worker_init_fn 中的后续语句使用。
         epoch_loss = epoch_loss_sum / epoch_samples
         # 输出当前步骤的配置、指标或诊断信息，便于通过训练/测试日志追踪执行状态。
-        logging.info('EPOCH_TRAIN epoch=%d mean_loss=%.8f samples=%d seconds=%.3f peak_allocated_mib=%.2f', epoch_num+1, epoch_loss, epoch_samples, time.monotonic()-epoch_begin, torch.cuda.max_memory_allocated()/1048576)
+        # 每轮记录按样本加权的平均损失；不再写入batch标量或中间图片。
+        logging.info('EPOCH_TRAIN epoch=%d total_epochs=%d mean_loss=%.8f lr=%.8g samples=%d seconds=%.3f',
+                     epoch_num+1, max_epoch, epoch_loss, lr_, epoch_samples, time.monotonic()-epoch_begin)
+        writer.add_scalar('epoch/lr', lr_, epoch_num + 1)
+        writer.add_scalar('epoch/mean_loss', epoch_loss, epoch_num + 1)
         # 设置begin（begin）：计算或取得 time.monotonic()，供当前 worker_init_fn 中的后续语句使用。
         begin = time.monotonic()
         # 设置当前评估Dice（performance）：计算或取得 inference(args, model, best_performance)，供当前 worker_init_fn 中的后续语句使用。
@@ -420,6 +393,7 @@ def trainer_synapse(args, model, snapshot_path):
         basic_seconds += elapsed
         # 设置当前训练轮次（epoch）：计算或取得 epoch_num + 1，供当前 worker_init_fn 中的后续语句使用。
         epoch = epoch_num + 1
+        writer.add_scalar("epoch/dice", performance, epoch)
         # 调用 append_csv，执行当前 worker_init_fn 所需的操作；参数决定处理对象和行为。
         append_csv(run_dir / "synapse_epoch_dice.csv", {"epoch": epoch, "mean_dice": performance, "mean_train_loss": epoch_loss, "seconds": elapsed})
         # 与EMCAD参考一致：关闭Top-N仅严格刷新best；开启时仅保留榜单候选，不额外保存best/周期权重。

@@ -27,8 +27,8 @@ import random
 
 # 导入 numpy as np，使后续代码可以访问对应库的接口。
 import numpy as np
-# 从 tqdm 引入 tqdm，供本文件的train_ACDC.py逻辑调用。
-from tqdm import tqdm
+import time
+import sys
 # 从 medpy.metric 引入 dc,hd95，供本文件的train_ACDC.py逻辑调用。
 from medpy.metric import dc,hd95
 
@@ -234,7 +234,7 @@ dice_loss = DiceLoss(args.num_classes)
 save_interval = args.n_skip
 
 # 设置iterator（iterator）：计算或取得 tqdm(range(0, args.max_epochs), ncols=70)，供当前 train_ACDC.py 中的后续语句使用。
-iterator = tqdm(range(0, args.max_epochs), ncols=70)
+iterator = range(args.max_epochs)
 # 设置全局优化迭代计数（iter_num）：计算或取得 0，供当前 train_ACDC.py 中的后续语句使用。
 iter_num = 0
 
@@ -260,6 +260,8 @@ print('ACDC_TOPN enabled={} N={} threshold_percent={} retain_evicted=False'.form
 logging.basicConfig(filename=snapshot_path + "/log.txt", level=logging.INFO,
                         # 设置format（format）：计算或取得 '[%(asctime)s.%(msecs)03d] %(message)s', datefmt='%H:%M:%S')，供当前 train_ACDC.py 中的后续语句使用。
                         format='[%(asctime)s.%(msecs)03d] %(message)s', datefmt='%H:%M:%S')
+# 同一条epoch记录同时进入独立实验日志及nohup日志，不重复print。
+logging.getLogger().addHandler(logging.StreamHandler(sys.stdout))
 
 # 设置max_iterations（max_iterations）：计算或取得 args.max_epochs * len(Train_loader)，供当前 train_ACDC.py 中的后续语句使用。
 max_iterations = args.max_epochs * len(Train_loader)
@@ -282,7 +284,6 @@ record_model_runtime(snapshot_path, net, optimizer=optimizer,
 # 定义 val 函数；形参决定调用者传入的数据、配置及可选行为，函数体负责完成该步骤。
 def val():
     # 输出当前步骤的配置、指标或诊断信息，便于通过训练/测试日志追踪执行状态。
-    logging.info("Validation ===>")
     # 设置dc_sum（dc_sum）：计算或取得 0，供当前 val 中的后续语句使用。
     dc_sum=0
     # 设置评估指标累计值（metric_list）：计算或取得 0.0，供当前 val 中的后续语句使用。
@@ -309,16 +310,15 @@ def val():
     # 设置当前评估Dice（performance）：计算或取得 dc_sum / len(valloader)，供当前 val 中的后续语句使用。
     performance = dc_sum / len(valloader)
     # 输出当前步骤的配置、指标或诊断信息，便于通过训练/测试日志追踪执行状态。
-    logging.info('Testing performance in val model: mean_dice : %f, best_dice : %f' % (performance, Best_dcs))
 
     # 输出当前步骤的配置、指标或诊断信息，便于通过训练/测试日志追踪执行状态。
-    print("val avg_dsc: %f" % (performance))
     # 结束当前函数并将 performance 返回调用者，作为后续计算或判断的输入。
     return performance 
 
 
 # 遍历 iterator，每次将当前元素绑定给 epoch，然后执行循环体。
 for epoch in iterator:
+    epoch_begin = time.monotonic()
     # 切换到训练模式，使BatchNorm与Dropout按训练行为工作；不等同于启用梯度计算。
     net.train()
     # 设置train_loss（train_loss）：计算或取得 0，供当前 val 中的后续语句使用。
@@ -389,10 +389,6 @@ for epoch in iterator:
 
         # 设置全局优化迭代计数（iter_num）：计算或取得 iter_num + 1，供当前 val 中的后续语句使用。
         iter_num = iter_num + 1
-        # 检查条件 iter_num%20 == 0；仅条件成立时进入下方分支，否则继续检查后续分支。
-        if iter_num%20 == 0:
-            # 输出当前步骤的配置、指标或诊断信息，便于通过训练/测试日志追踪执行状态。
-            logging.info('iteration %d : loss : %f lr_: %f' % (iter_num, loss.item(), lr_))
         # 更新train_loss（train_loss）：计算或取得 loss.item() * image_batch.shape[0]，供当前 val 中的后续语句使用。
         train_loss += loss.item() * image_batch.shape[0]
         # 更新epoch_samples（epoch_samples）：计算或取得 image_batch.shape[0]，供当前 val 中的后续语句使用。
@@ -406,16 +402,19 @@ for epoch in iterator:
     # 将本次结果追加到 Loss，保留现有列表记录供后续汇总。
     Loss.append(epoch_loss)
     # 输出当前步骤的配置、指标或诊断信息，便于通过训练/测试日志追踪执行状态。
-    logging.info('EPOCH_TRAIN epoch=%d mean_loss=%.8f samples=%d', epoch+1, epoch_loss, epoch_samples)
+    logging.info('EPOCH_TRAIN epoch=%d total_epochs=%d mean_loss=%.8f lr=%.8g samples=%d seconds=%.3f',
+                 epoch+1, args.max_epochs, epoch_loss, lr_, epoch_samples, time.monotonic()-epoch_begin)
     # 输出当前步骤的配置、指标或诊断信息，便于通过训练/测试日志追踪执行状态。
-    logging.info('iteration %d : loss : %f lr_: %f' % (iter_num, loss.item(), lr_))
 
     
     # 设置验证集平均Dice（avg_dcs）：计算或取得 val()，供当前 val 中的后续语句使用。
+    val_begin = time.monotonic()
     avg_dcs = val()
         
     # 设置验证集平均Dice（avg_dcs）：计算或取得 float(avg_dcs)，供当前 val 中的后续语句使用。
     avg_dcs = float(avg_dcs)
+    logging.info('EPOCH_VAL epoch=%d total_epochs=%d dice=%.6f previous_best=%.6f seconds=%.3f',
+                 epoch+1, args.max_epochs, avg_dcs, Best_dcs, time.monotonic()-val_begin)
     # 设置save_model_path（save_model_path）：根据路径组成规则定位文件或目录；避免将公共输入与本次实验输出混淆。
     save_model_path = os.path.join(snapshot_path, 'best.pth')
     # 将当前模型参数写入指定权重文件；保存位置及覆盖策略由此处参数决定，便于后续严格加载。
@@ -430,8 +429,6 @@ for epoch in iterator:
         logging.info('ACDC_BEST epoch=%d dice=%.8f author_threshold_exceeded=%s checkpoint=%s',
                      best_epoch, Best_dcs, Best_dcs > 0.8, save_model_path)
         # 输出当前步骤的配置、指标或诊断信息，便于通过训练/测试日志追踪执行状态。
-        print('ACDC_BEST epoch={} dice={:.8f} author_threshold_exceeded={}'.format(
-              best_epoch, Best_dcs, Best_dcs > 0.8), flush=True)
 	
         # 不在训练中查看测试集指标。
     # 检查条件 acdc_topn is not None；仅条件成立时进入下方分支，否则继续检查后续分支。
@@ -448,7 +445,6 @@ for epoch in iterator:
             # 输出当前步骤的配置、指标或诊断信息，便于通过训练/测试日志追踪执行状态。
             logging.info(message)
             # 输出当前步骤的配置、指标或诊断信息，便于通过训练/测试日志追踪执行状态。
-            print(message, flush=True)
 
 
     # 检查条件 epoch >= args.max_epochs - 1；仅条件成立时进入下方分支，否则继续检查后续分支。
@@ -473,8 +469,6 @@ for epoch in iterator:
         # 输出当前步骤的配置、指标或诊断信息，便于通过训练/测试日志追踪执行状态。
         logging.info(message)
         # 输出当前步骤的配置、指标或诊断信息，便于通过训练/测试日志追踪执行状态。
-        print(message, flush=True)
         # 调用 iterator.close，执行当前 val 所需的操作；参数决定处理对象和行为。
-        iterator.close()
         # 终止当前循环，不再处理后续元素。
         break

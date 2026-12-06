@@ -29,6 +29,7 @@ from utils.dataset_synapse import Synapse_dataset
 from utils.utils import test_single_volume
 # 从 utils.synapse_metrics 引入 summarize_volume_metrics，供本文件的test_synapse.py逻辑调用。
 from utils.synapse_metrics import summarize_volume_metrics
+from utils.confusion_counts import sum_counts, format_counts
 
 # 从 lib.networks 引入 TransCASCADE, PVT_CASCADE，供本文件的test_synapse.py逻辑调用。
 from lib.networks import TransCASCADE, PVT_CASCADE
@@ -139,15 +140,16 @@ def inference(args, model, test_save_path=None):
         image, label, case_name = sampled_batch["image"], sampled_batch["label"], sampled_batch['case_name'][0]
         # 设置当前病例指标（metric_i）：计算或取得 test_single_volume(image, label, model, classes=args.num_classes, patch_size=[args.img_size, args.img_size],，供当前 inference 中的后续语句使用。
         logging.info('TEST_CASE_START index=%d/%d case=%s shape=%s', i_batch+1, len(testloader), case_name, tuple(image.shape))
+        confusion = []
         metric_i = test_single_volume(image, label, model, classes=args.num_classes, patch_size=[args.img_size, args.img_size],
                                       # 设置test_save_path（test_save_path）：计算或取得 test_save_path, case=case_name, z_spacing=1, save_png=args.save_png)，供当前 inference 中的后续语句使用。
-                                      test_save_path=test_save_path, case=case_name, z_spacing=1, save_png=args.save_png, progress=True)
+                                      test_save_path=test_save_path, case=case_name, z_spacing=1, save_png=args.save_png, progress=True, confusion_out=confusion)
         # 将本次结果追加到 metric_list，保留现有列表记录供后续汇总。
         metric_list.append(np.array(metric_i))
         # 遍历 zip(classes, metric_i)，每次将当前元素绑定给 organ, values，然后执行循环体。
-        for organ, values in zip(classes, metric_i):
+        for organ, values, counts in zip(classes, metric_i, confusion):
             # 将本次结果追加到 rows，保留现有列表记录供后续汇总。
-            rows.append([case_name, organ, *values])
+            rows.append([case_name, organ, *values, *counts])
         # 输出当前步骤的配置、指标或诊断信息，便于通过训练/测试日志追踪执行状态。
         case_summaries.append((case_name, np.mean(metric_i, axis=0)))
         # 检查条件 args.max_cases and len(metric_list) >= args.max_cases；仅条件成立时进入下方分支，否则继续检查后续分支。
@@ -163,7 +165,7 @@ def inference(args, model, test_save_path=None):
             # 设置writer（writer）：计算或取得 csv.writer(stream)，供当前 inference 中的后续语句使用。
             writer = csv.writer(stream)
             # 调用 writer.writerow，执行当前 inference 所需的操作；参数决定处理对象和行为。
-            writer.writerow(['case', 'organ', 'dice', 'hd95_grid', 'iou', 'assd_grid'])
+            writer.writerow(['case', 'organ', 'dice', 'hd95_grid', 'iou', 'assd_grid', 'TP', 'TN', 'FP', 'FN'])
             # 调用 writer.writerows，执行当前 inference 所需的操作；参数决定处理对象和行为。
             writer.writerows(rows)
     # 设置metric_list, overall, valid_counts（metric_list, overall, valid_counts）：计算或取得 summarize_volume_metrics(metric_list, args.num_classes)，供当前 inference 中的后续语句使用。
@@ -172,15 +174,15 @@ def inference(args, model, test_save_path=None):
     report = ['========== SYNAPSE TEST METRICS REPORT ==========', 'Dice/IoU are fractions; HD95/ASSD are voxel-grid distances; nan=undefined.', 'PART 1: PER CASE MEAN']
     fmt = lambda values: 'dice={:.6f} hd95={:.6f} iou={:.6f} assd={:.6f}'.format(*values)
     for case_name, values in case_summaries:
-        report.append('CASE_MEAN case={} {}'.format(case_name, fmt(values)))
+        report.append('CASE_MEAN case={} {} {}'.format(case_name, fmt(values), format_counts(sum_counts([r[-4:] for r in rows if r[0] == case_name]))))
     report.append('PART 2: PER CASE PER ORGAN')
     for case_name, organ, *values in rows:
-        report.append('CASE_ORGAN case={} organ={} {}'.format(case_name, organ, fmt(values)))
+        report.append('CASE_ORGAN case={} organ={} {} {}'.format(case_name, organ, fmt(values[:4]), format_counts(values[4:])))
     report.append('PART 3: PER ORGAN MEAN')
     for organ, values, counts in zip(classes, metric_list, valid_counts):
-        report.append('ORGAN_MEAN organ={} {} valid_counts={}'.format(organ, fmt(values), counts.tolist()))
+        report.append('ORGAN_MEAN organ={} {} valid_counts={}'.format(organ, fmt(values), counts.tolist()) + ' ' + format_counts(sum_counts([r[-4:] for r in rows if r[1] == organ])))
     report.append('PART 4: OVERALL MEAN')
-    report.append('OVERALL_MEAN ' + fmt(overall))
+    report.append('OVERALL_MEAN ' + fmt(overall) + ' ' + format_counts(sum_counts([r[-4:] for r in rows])))
     report.append('Testing performance in best val model: mean_dice : %f mean_hd95 : %f, mean_jacard : %f mean_asd : %f' % tuple(overall))
     report.append('========== END SYNAPSE TEST METRICS REPORT ==========')
     logging.info('\n%s', '\n'.join(report))

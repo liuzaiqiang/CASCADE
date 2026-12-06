@@ -269,7 +269,7 @@ def calculate_dice_percase(pred, gt):
 
 
 # 定义 test_single_volume 函数；形参决定调用者传入的数据、配置及可选行为，函数体负责完成该步骤。
-def test_single_volume(image, label, net, classes, patch_size=[256, 256], test_save_path=None, case=None, z_spacing=1, save_png=False, progress=False):
+def test_single_volume(image, label, net, classes, patch_size=[256, 256], test_save_path=None, case=None, z_spacing=1, save_png=False, progress=False, confusion_out=None):
     # Only standalone tests opt into stage logs; training Top-N keeps quiet.
     import logging
     import time
@@ -341,6 +341,9 @@ def test_single_volume(image, label, net, classes, patch_size=[256, 256], test_s
     for i in range(1, classes):
         if progress:
             stage('metric_organ_start label={}'.format(i))
+        if confusion_out is not None:
+            from utils.confusion_counts import confusion_counts
+            confusion_out.append(confusion_counts(prediction == i, label == i))
         metric_list.append(calculate_metric_percase(prediction == i, label == i, synapse_surface=(classes == 9)))
     stage('metrics_done')
 

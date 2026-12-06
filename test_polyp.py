@@ -134,6 +134,7 @@ if __name__ == '__main__':
     # 导入 csv，使后续代码可以访问对应库的接口。
     import csv
     # 设置summary（summary）：计算或取得 []，供当前 test_polyp.py 中的后续语句使用。
+    from utils.confusion_counts import confusion_counts, sum_counts, format_counts
     summary = []
     # 遍历 names，每次将当前元素绑定给 _data_name，然后执行循环体。
     for _data_name in names:
@@ -254,7 +255,7 @@ if __name__ == '__main__':
             # 更新DSC（DSC）：计算或取得 dice，供当前 test_polyp.py 中的后续语句使用。
             DSC += dice
             # 将本次结果追加到 rows，保留现有列表记录供后续汇总。
-            rows.append((name, dice, jacard))
+            rows.append((name, dice, jacard, *confusion_counts(input, target)))
             
         # 输出当前步骤的配置、指标或诊断信息，便于通过训练/测试日志追踪执行状态。
         print('*****************************************************')
@@ -263,12 +264,16 @@ if __name__ == '__main__':
             # 设置writer（writer）：计算或取得 csv.writer(stream)，供当前 test_polyp.py 中的后续语句使用。
             writer = csv.writer(stream)
             # 调用 writer.writerow，执行当前 test_polyp.py 所需的操作；参数决定处理对象和行为。
-            writer.writerow(['sample', 'dice', 'iou'])
+            writer.writerow(['sample', 'dice', 'iou', 'TP', 'TN', 'FP', 'FN'])
             # 调用 writer.writerows，执行当前 test_polyp.py 所需的操作；参数决定处理对象和行为。
             writer.writerows(rows)
         # 将本次结果追加到 summary，保留现有列表记录供后续汇总。
         print('TEST_PROGRESS dataset={} completed={}/{}'.format(_data_name, num1, num1), flush=True)
-        summary.append((_data_name, num1, DSC/num1, JACARD/num1))
+        for name, dice, iou, *counts in rows:
+            print('CASE_TARGET dataset={} sample={} target=polyp dice={:.6f} iou={:.6f} {}'.format(_data_name, name, dice, iou, format_counts(counts)))
+        totals = sum_counts([r[-4:] for r in rows])
+        summary.append((_data_name, num1, DSC/num1, JACARD/num1, *totals))
+        print('DATASET_TARGET dataset={} target=polyp dice={:.6f} iou={:.6f} {}'.format(_data_name, DSC/num1, JACARD/num1, format_counts(totals)), flush=True)
         # 输出当前步骤的配置、指标或诊断信息，便于通过训练/测试日志追踪执行状态。
         print('Dice Score: ' + str(DSC/num1))
         # 输出当前步骤的配置、指标或诊断信息，便于通过训练/测试日志追踪执行状态。
@@ -284,6 +289,6 @@ if __name__ == '__main__':
         # 设置writer（writer）：计算或取得 csv.writer(stream)，供当前 test_polyp.py 中的后续语句使用。
         writer = csv.writer(stream)
         # 调用 writer.writerow，执行当前 test_polyp.py 所需的操作；参数决定处理对象和行为。
-        writer.writerow(['dataset', 'count', 'mean_dice', 'mean_iou'])
+        writer.writerow(['dataset', 'count', 'mean_dice', 'mean_iou', 'TP', 'TN', 'FP', 'FN'])
         # 调用 writer.writerows，执行当前 test_polyp.py 所需的操作；参数决定处理对象和行为。
         writer.writerows(summary)

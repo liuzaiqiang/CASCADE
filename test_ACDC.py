@@ -23,6 +23,7 @@ from tqdm import tqdm
 
 # 从 utils.utils 引入 test_single_volume，供本文件的test_ACDC.py逻辑调用。
 from utils.utils import test_single_volume
+from utils.confusion_counts import sum_counts, format_counts
 # 从 utils.dataset_ACDC 引入 ACDCdataset, RandomGenerator，供本文件的test_ACDC.py逻辑调用。
 from utils.dataset_ACDC import ACDCdataset, RandomGenerator
 # 从 lib.networks 引入 TransCASCADE, PVT_CASCADE，供本文件的test_ACDC.py逻辑调用。
@@ -38,6 +39,7 @@ def inference(args, model, testloader, test_save_path=None):
     model.eval()
     # 设置评估指标累计值（metric_list）：计算或取得 0.0，供当前 inference 中的后续语句使用。
     metric_list = 0.0
+    rows = []
     # 进入上下文 torch.no_grad()；退出时由上下文管理器负责释放资源或恢复状态。
     with torch.no_grad():
         # 遍历 tqdm(enumerate(testloader))，每次将当前元素绑定给 i_batch, sampled_batch，然后执行循环体。
@@ -47,19 +49,32 @@ def inference(args, model, testloader, test_save_path=None):
             image, label, case_name = sampled_batch["image"], sampled_batch["label"], sampled_batch['case_name'][0]
             # 设置当前病例指标（metric_i）：计算或取得 test_single_volume(image, label, model, classes=args.num_classes, patch_size=[args.img_size, args.img_size],，供当前 inference 中的后续语句使用。
             logging.info('TEST_CASE_START index=%d/%d case=%s shape=%s', i_batch+1, len(testloader), case_name, tuple(image.shape))
+            confusion = []
             metric_i = test_single_volume(image, label, model, classes=args.num_classes, patch_size=[args.img_size, args.img_size],
                                           # 设置test_save_path（test_save_path）：计算或取得 test_save_path, case=case_name, z_spacing=args.z_spacing)，供当前 inference 中的后续语句使用。
-                                          test_save_path=test_save_path, case=case_name, z_spacing=args.z_spacing, progress=True)
+                                          test_save_path=test_save_path, case=case_name, z_spacing=args.z_spacing, progress=True, confusion_out=confusion)
             # 更新评估指标累计值（metric_list）：计算或取得 np.array(metric_i)，供当前 inference 中的后续语句使用。
             metric_list += np.array(metric_i)
+            for class_id, (values, counts) in enumerate(zip(metric_i, confusion), 1):
+                rows.append((case_name, class_id, *values, *counts))
             # 输出当前步骤的配置、指标或诊断信息，便于通过训练/测试日志追踪执行状态。
             logging.info('idx %d case %s mean_dice %f mean_hd95 %f, mean_jacard %f mean_asd %f' % (i_batch, case_name, np.mean(metric_i, axis=0)[0], np.mean(metric_i, axis=0)[1], np.mean(metric_i, axis=0)[2], np.mean(metric_i, axis=0)[3]))
         # 设置评估指标累计值（metric_list）：计算或取得 metric_list / len(testloader)，供当前 inference 中的后续语句使用。
+        if test_save_path:
+            import csv
+            with open(os.path.join(test_save_path, 'case_metrics.csv'), 'w', newline='', encoding='utf-8') as stream:
+                writer = csv.writer(stream)
+                writer.writerow(['case', 'class_id', 'dice', 'hd95_grid', 'iou', 'assd_grid', 'TP', 'TN', 'FP', 'FN'])
+                writer.writerows(rows)
+        report = ['========== ACDC CASE / CLASS METRICS (one-vs-rest integer counts) ==========']
+        for case, class_id, dice, hd95, iou, assd, *counts in rows:
+            report.append('CASE_ORGAN case={} class_id={} dice={:.6f} hd95={:.6f} iou={:.6f} assd={:.6f} {}'.format(case, class_id, dice, hd95, iou, assd, format_counts(counts)))
+        logging.info('\n%s', '\n'.join(report))
         metric_list = metric_list / len(testloader)
         # 遍历 range(1, args.num_classes)，每次将当前元素绑定给 i，然后执行循环体。
         for i in range(1, args.num_classes):
             # 输出当前步骤的配置、指标或诊断信息，便于通过训练/测试日志追踪执行状态。
-            logging.info('Mean class (%d) mean_dice %f mean_hd95 %f, mean_jacard %f mean_asd %f' % (i, metric_list[i-1][0], metric_list[i-1][1], metric_list[i-1][2], metric_list[i-1][3]))
+            logging.info('Mean class (%d) mean_dice %f mean_hd95 %f, mean_jacard %f mean_asd %f' % (i, metric_list[i-1][0], metric_list[i-1][1], metric_list[i-1][2], metric_list[i-1][3]) + ' ' + format_counts(sum_counts([r[-4:] for r in rows if r[1] == i])))
         # 设置当前评估Dice（performance）：按指定轴或整个数组聚合当前数值，得到后续损失、特征或指标计算使用的统计量。
         performance = np.mean(metric_list, axis=0)[0]
         # 设置mean_hd95（mean_hd95）：按指定轴或整个数组聚合当前数值，得到后续损失、特征或指标计算使用的统计量。

@@ -2,21 +2,9 @@
 # 该入口仅设置用户常改的参数并调用统一启动器；实际 Python 参数、日志及 nohup 由 launch.sh 管理。
 set -euo pipefail
 
-# ==================== 常用实验参数（优先修改这里） ====================
-# 物理 GPU 编号；单个任务仅使用一张卡，队列会继承该值。
+# ==================== 测试参数 ====================
+# 模型、输入尺寸、种子、类别、数据协议等从权重同级config.json读取；不设置训练默认值。
 export CUDA_DEVICE="${CUDA_DEVICE:-0}"
-# 可选 TransCASCADE 或 PVT-CASCADE；测试必须与训练一致，不能混用模型权重。
-export MODEL_VARIANT="${MODEL_VARIANT:-PVT-CASCADE}"
-# 随机种子；队列通过外部变量逐次传入，显式设置优先于这里的默认值。
-export SEED="${SEED:-2222}"
-# 网络输入的边长，需与训练配置一致；多器官任务通常使用224，息肉使用352。
-export IMG_SIZE="${IMG_SIZE:-224}"
-# 记录训练配置使用的批量大小；实际三维病例评估按切片推理。
-export BATCH_SIZE="${BATCH_SIZE:-12}"
-# 与训练配置对应的轮数，仅供测试配置及日志追溯。
-export MAX_EPOCHS="${MAX_EPOCHS:-150}"
-# AdamW 初始学习率，测试时用于追溯训练配置。
-export BASE_LR="${BASE_LR:-0.0001}"
 # 完整分割模型.pth的绝对路径，必填；同级须保留config.json。
 export CHECKPOINT="${CHECKPOINT:-}"
 

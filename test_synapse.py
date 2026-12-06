@@ -101,7 +101,8 @@ parser.add_argument('--save_png', action='store_true')
 parser.add_argument('--check_only', action='store_true', help='Validate command, checkpoint metadata and data paths without inference')
 parser.add_argument('--test_num_workers', type=int, default=0, help='Standalone volume loader workers; 0 avoids full-volume shared memory transfer')
 # 设置解析后的运行参数（args）：解析实际命令行参数；运行时显式参数覆盖默认配置。
-args = parser.parse_args()
+from lib.test_config import parse_test_args
+args = parse_test_args(parser, 'synapse')
 
 # 调用 if，执行当前 test_synapse.py 所需的操作；参数决定处理对象和行为。
 if(args.num_classes == 14):
@@ -243,29 +244,6 @@ if __name__ == "__main__":
     # 设置args.exp（args.exp）：计算或取得 args.model_variant + '_' + dataset_name + str(args.img_size)，供当前 inference 中的后续语句使用。
     args.exp = args.model_variant + '_' + dataset_name + str(args.img_size)
     # 设置本次实验权重目录（snapshot_path）：计算或取得 "model_pth/{}/{}".format(args.exp, args.model_variant)，供当前 inference 中的后续语句使用。
-    snapshot_path = "model_pth/{}/{}".format(args.exp, args.model_variant)
-    # 设置本次实验权重目录（snapshot_path）：计算或取得 snapshot_path + '_pretrain' if args.is_pretrain else snapshot_path，供当前 inference 中的后续语句使用。
-    snapshot_path = snapshot_path + '_pretrain' if args.is_pretrain else snapshot_path
-    # 更新本次实验权重目录（snapshot_path）：计算或取得 '_' + args.vit_name，供当前 inference 中的后续语句使用。
-    snapshot_path += '_' + args.vit_name
-    # 设置本次实验权重目录（snapshot_path）：计算或取得 snapshot_path + '_skip' + str(args.n_skip)，供当前 inference 中的后续语句使用。
-    snapshot_path = snapshot_path + '_skip' + str(args.n_skip)
-    # 设置本次实验权重目录（snapshot_path）：计算或取得 snapshot_path + '_vitpatch' + str(args.vit_patches_size) if args.vit_patches_size!=16 else snapshot_path，供当前 inference 中的后续语句使用。
-    snapshot_path = snapshot_path + '_vitpatch' + str(args.vit_patches_size) if args.vit_patches_size!=16 else snapshot_path
-    # 设置本次实验权重目录（snapshot_path）：计算或取得 snapshot_path + '_' + str(args.max_iterations)[0:2] + 'k' if args.max_iterations != 30000 else snapshot_path，供当前 inference 中的后续语句使用。
-    snapshot_path = snapshot_path + '_' + str(args.max_iterations)[0:2] + 'k' if args.max_iterations != 30000 else snapshot_path
-    # 设置本次实验权重目录（snapshot_path）：计算或取得 snapshot_path + '_epo' + str(args.max_epochs) if args.max_epochs != 30 else snapshot_path，供当前 inference 中的后续语句使用。
-    snapshot_path = snapshot_path + '_epo' + str(args.max_epochs) if args.max_epochs != 30 else snapshot_path
-    # 设置本次实验权重目录（snapshot_path）：计算或取得 snapshot_path+'_bs'+str(args.batch_size)，供当前 inference 中的后续语句使用。
-    snapshot_path = snapshot_path+'_bs'+str(args.batch_size)
-    # 设置本次实验权重目录（snapshot_path）：计算或取得 snapshot_path + '_lr' + str(args.base_lr) if args.base_lr != 0.01 else snapshot_path，供当前 inference 中的后续语句使用。
-    snapshot_path = snapshot_path + '_lr' + str(args.base_lr) if args.base_lr != 0.01 else snapshot_path
-    # 设置本次实验权重目录（snapshot_path）：计算或取得 snapshot_path + '_'+str(args.img_size)，供当前 inference 中的后续语句使用。
-    snapshot_path = snapshot_path + '_'+str(args.img_size)
-    # 设置本次实验权重目录（snapshot_path）：计算或取得 snapshot_path + '_s'+str(args.seed) if args.seed!=1234 else snapshot_path，供当前 inference 中的后续语句使用。
-    snapshot_path = snapshot_path + '_s'+str(args.seed) if args.seed!=1234 else snapshot_path
-
-    # 设置ViT配置（config_vit）：计算或取得 CONFIGS_ViT_seg[args.vit_name]，供当前 inference 中的后续语句使用。
     config_vit = CONFIGS_ViT_seg[args.vit_name]
     # 设置config_vit.n_classes（config_vit.n_classes）：计算或取得 args.num_classes，供当前 inference 中的后续语句使用。
     config_vit.n_classes = args.num_classes

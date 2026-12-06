@@ -2,24 +2,12 @@
 # 该入口仅设置用户常改的参数并调用统一启动器；实际 Python 参数、日志及 nohup 由 launch.sh 管理。
 set -euo pipefail
 
-# ==================== 常用实验参数（优先修改这里） ====================
-# 物理 GPU 编号；单个任务仅使用一张卡，队列会继承该值。
+# ==================== 测试参数 ====================
+# 模型、输入尺寸、种子、类别、数据协议等从权重同级config.json读取；不设置训练默认值。
 export CUDA_DEVICE="${CUDA_DEVICE:-0}"
-# paper 为作者联合训练及五测试集协议；internal 为单数据集独立划分。
-export POLYP_PROTOCOL="${POLYP_PROTOCOL:-paper}"
-# 随机种子；队列通过外部变量逐次传入，显式设置优先于这里的默认值。
-export SEED="${SEED:-2222}"
-# 网络输入的边长，需与训练配置一致；多器官任务通常使用224，息肉使用352。
-export IMG_SIZE="${IMG_SIZE:-352}"
-# 记录训练配置使用的批量大小；实际三维病例评估按切片推理。
-export BATCH_SIZE="${BATCH_SIZE:-16}"
-# 与训练配置对应的轮数，仅供测试配置及日志追溯。
-export MAX_EPOCHS="${MAX_EPOCHS:-100}"
-# AdamW 初始学习率，测试时用于追溯训练配置。
-export BASE_LR="${BASE_LR:-0.0001}"
 # 完整分割模型.pth的绝对路径，必填；同级须保留config.json。
 export CHECKPOINT="${CHECKPOINT:-}"
-# paper训练时DATASET_NAME由启动器固定为Kvasir_ClinicDB；paper测试未设置时为all，internal未设置时为ColonDB。
+# paper默认测试全部五集，可选择某个benchmark；internal自动使用训练数据集。
 # export DATASET_NAME="Kvasir"
 # 作者协议数据根，默认上四级data/polyp；需包含两个cascade_polyp专用目录。
 # export PAPER_POLYP_ROOT="/absolute/path/to/polyp"

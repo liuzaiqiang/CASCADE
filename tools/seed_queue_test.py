@@ -109,7 +109,7 @@ def test_command(family, seed, checkpoint, launcher):
     # 设置env（env）：计算或取得 dict(os.environ, CHECKPOINT=str(checkpoint), SEED=str(seed),，供当前 test_command 中的后续语句使用。
     env = dict(os.environ, CHECKPOINT=str(checkpoint), SEED=str(seed),
                # 设置IMG_SIZE（IMG_SIZE）：计算或取得 str(cfg["img_size"]), CASCADE_QUEUE_WAIT="1")，供当前 test_command 中的后续语句使用。
-               IMG_SIZE=str(cfg["img_size"]), CASCADE_QUEUE_WAIT="1")
+               CASCADE_QUEUE_WAIT="1")
     # 设置解析后的运行参数（args）：计算或取得 ["bash", str(launcher)]，供当前 test_command 中的后续语句使用。
     # 每个队列项在权重同级新建目录；重复种子和同一权重也不会覆盖。
     stamp = datetime.now().strftime("%Y%m%d_%H%M%S_%f")
@@ -129,7 +129,9 @@ def test_command(family, seed, checkpoint, launcher):
         # 检查条件 cfg.get("polyp_protocol", "internal") == "paper"；仅条件成立时进入下方分支，否则继续检查后续分支。
         if cfg.get("polyp_protocol", "internal") == "paper":
             # 调用 env.update，执行当前 test_command 所需的操作；参数决定处理对象和行为。
-            env.update(POLYP_PROTOCOL="paper", DATASET_NAME="all", PAPER_POLYP_ROOT=cfg["paper_root"])
+            if env.get("QUEUE_MODE") == "train-test":
+                env.pop("DATASET_NAME", None)
+            env.setdefault("DATASET_NAME", "all")
         # 上述条件不成立时执行此备用分支。
         else:
             # 检查条件 train_path.parent.name != name or train_path.name != "train"；仅条件成立时进入下方分支，否则继续检查后续分支。
@@ -137,7 +139,7 @@ def test_command(family, seed, checkpoint, launcher):
                 # 显式抛出异常 ValueError("Nonstandard Polyp training layout; use explicit single test")，停止当前无效流程，保留报错信息供排查。
                 raise ValueError("Nonstandard Polyp training layout; use explicit single test")
             # 调用 env.update，执行当前 test_command 所需的操作；参数决定处理对象和行为。
-            env.update(POLYP_PROTOCOL="internal", DATASET_NAME=name, POLYP_ROOT=str(train_path.parent.parent))
+            # The shared test parser validates explicit overrides and restores the recorded paths.
         # 调用 env.update，执行当前 test_command 所需的操作；参数决定处理对象和行为。
     # 上述条件不成立时执行此备用分支。
     else:
@@ -148,21 +150,6 @@ def test_command(family, seed, checkpoint, launcher):
             # 显式抛出异常 ValueError("Checkpoint dataset class count mismatch")，停止当前无效流程，保留报错信息供排查。
             raise ValueError("Checkpoint dataset class count mismatch")
         # 调用 env.update，执行当前 test_command 所需的操作；参数决定处理对象和行为。
-        env.update(MODEL_VARIANT=cfg["model_variant"], BATCH_SIZE=str(cfg["batch_size"]),
-                   # 设置MAX_EPOCHS（MAX_EPOCHS）：计算或取得 str(cfg["max_epochs"]),，供当前 test_command 中的后续语句使用。
-                   MAX_EPOCHS=str(cfg["max_epochs"]),
-                   # 设置BASE_LR（BASE_LR）：计算或取得 str(cfg["base_lr"] if family == "synapse" else cfg["lr"]))，供当前 test_command 中的后续语句使用。
-                   BASE_LR=str(cfg["base_lr"] if family == "synapse" else cfg["lr"]))
-        for key in ("volume_path", "list_dir", "num_classes", "deterministic",
-                    "vit_name", "n_skip", "vit_patches_size"):
-            # 调用 args.extend，执行当前 test_command 所需的操作；参数决定处理对象和行为。
-            args.extend(["--" + key, str(cfg[key])])
-        # 检查条件 family == "acdc"；仅条件成立时进入下方分支，否则继续检查后续分支。
-        if family == "acdc":
-            # 遍历 ("root_dir", "z_spacing")，每次将当前元素绑定给 key，然后执行循环体。
-            for key in ("root_dir", "z_spacing"):
-                # 调用 args.extend，执行当前 test_command 所需的操作；参数决定处理对象和行为。
-                args.extend(["--" + key, str(cfg[key])])
     # 结束当前函数并将 args, env 返回调用者，作为后续计算或判断的输入。
     return args, env
 

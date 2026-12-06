@@ -14,7 +14,7 @@ if [[ "$MODE" == test ]]; then
   for test_arg in "$@"; do
   if [[ "$test_arg" == --help || "$test_arg" == -h ]]; then
     printf "Usage: CHECKPOINT=/absolute/run/model.pth CUDA_DEVICE=0 bash sh/start_test_%s.sh [Python options]\n" "$FAMILY"
-    printf "CHECKPOINT must sit beside config.json. Test results are written to a new timestamped folder directly beside CHECKPOINT. Synapse/ACDC: MODEL_VARIANT=PVT-CASCADE or TransCASCADE, IMG_SIZE matches training. Polyp: POLYP_PROTOCOL=paper or internal, DATASET_NAME=all or actual dataset. Synapse: SAVE_PNG=0 disables PNG, TEST_NUM_WORKERS=0 avoids shared memory. TEST_CHECK_ONLY=1 validates without inference. TEST_TRACEBACK_SECONDS=120 enables periodic Python stack dumps.\n"
+    printf "CHECKPOINT must sit beside config.json. Test results are written to a new timestamped folder directly beside CHECKPOINT. Model, image size, seed, classes and dataset protocol are automatically read from config.json. Explicit conflicting values fail. Polyp paper: optional DATASET_NAME selects a benchmark (default all). Synapse: SAVE_PNG=0 disables PNG, TEST_NUM_WORKERS=0 avoids shared memory. TEST_CHECK_ONLY=1 validates without inference. TEST_TRACEBACK_SECONDS=120 enables periodic Python stack dumps.\n"
     exit 0
   fi
   done
@@ -37,8 +37,8 @@ CASCADE_QUEUE_WAIT="${CASCADE_QUEUE_WAIT:-0}"
 [[ "$CASCADE_QUEUE_WAIT" =~ ^[01]$ ]] || { echo "Invalid CASCADE_QUEUE_WAIT" >&2; exit 2; }
 # 项目根作为路径锚点，而不是终端当前目录；与EMCAD共享资产的四级相对规则一致。
 # 设置 PROJECT_DIR，供后续路径解析、参数传递或状态判断使用；右侧表达式决定实际值。
-PROJECT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-cd "$PROJECT_DIR"
+PROJECT_DIR="$(unset CDPATH; builtin cd -P -- "$(dirname "${BASH_SOURCE[0]}")/.." >/dev/null && builtin pwd -P)"
+builtin cd -P -- "$PROJECT_DIR" >/dev/null
 # DATA_ROOT为公共数据总目录。可从环境变量覆盖，不能把同一数据复制到各模型工程。
 # 定位公共数据总目录；使用外部已配置值或此处指定的默认值。
 export DATA_ROOT="${DATA_ROOT:-$(realpath -m "$PROJECT_DIR/../../../../data")}"
@@ -85,6 +85,7 @@ export CUDA_VISIBLE_DEVICES="${CUDA_DEVICE:-0}"
 # SEED控制初始化、数据增强及随机采样；同一实验的多个独立seed不能按测试最佳值挑选。
 # 随机种子必须记录。种子固定不等于所有CUDA算子严格确定性，后端版本、工作线程、算法选择也会影响复现。每次独立seed的结果都应保留。
 # 设置 SEED，供后续路径解析、参数传递或状态判断使用；右侧表达式决定实际值。
+if [[ "$MODE" == train ]]; then
 SEED="${SEED:-2222}"
 # NUM_WORKERS只影响加载进程数量；Synapse默认沿用8，Polyp默认4。
 # 训练尺寸、batch、epoch、学习率分别沿用原作者对应入口，不机械复制EMCAD设置。
@@ -236,6 +237,22 @@ case "$FAMILY" in
   ;;
  *) echo "Unsupported family: $FAMILY" >&2; exit 2;;
 esac
+else
+  # 测试只传运行控制及权重；网络与数据参数由Python从config.json恢复。
+  COMMON=()
+  case "$FAMILY" in
+    synapse)
+      ENTRY=test_synapse.py
+      ARGS=(--checkpoint "${CHECKPOINT:-}" --test_num_workers "${TEST_NUM_WORKERS:-0}")
+      [[ "${SAVE_PNG:-0}" =~ ^[01]$ ]] || { echo "SAVE_PNG must be 0 or 1" >&2; exit 2; }
+      if [[ "${SAVE_PNG:-0}" == 1 ]]; then ARGS+=(--save_png); fi
+      if [[ "${SMOKE_TEST:-0}" == 1 ]]; then ARGS+=(--smoke_test --max_cases "${MAX_TEST_CASES:-1}"); fi
+      ;;
+    acdc) ENTRY=test_ACDC.py; ARGS=(--checkpoint "${CHECKPOINT:-}");;
+    polyp) ENTRY=test_polyp.py; ARGS=(--pth_path "${CHECKPOINT:-}");;
+    *) echo "Unsupported family: $FAMILY" >&2; exit 2;;
+  esac
+fi
 # 校验当前配置或文件状态，条件不满足时按脚本定义的失败策略处理。
 [[ "$MODE" == train || "$MODE" == test ]]
 # All test entries derive output from the actual checkpoint. Optional overrides must be a new direct child.
@@ -260,7 +277,11 @@ LOG_DIR="$PROJECT_DIR/logs"
 # 创建所需目录（-p允许父目录已存在），用于日志、权重或安装缓存。
 mkdir -p "$LOG_DIR"
 # 设置 RUN_ID，供后续路径解析、参数传递或状态判断使用；右侧表达式决定实际值。
-RUN_ID="${MODE}_${FAMILY}_${DATASET_NAME:-$FAMILY}_${VARIANT}_img${IMG_SIZE}_bs${BATCH_SIZE}_lr${BASE_LR}_seed${SEED}_$(date +%Y%m%d%H%M%S%N)_$$"
+if [[ "$MODE" == test ]]; then
+  RUN_ID="test_${FAMILY}_$(date +%Y%m%d%H%M%S%N)_$$"
+else
+  RUN_ID="${MODE}_${FAMILY}_${DATASET_NAME:-$FAMILY}_${VARIANT}_img${IMG_SIZE}_bs${BATCH_SIZE}_lr${BASE_LR}_seed${SEED}_$(date +%Y%m%d%H%M%S%N)_$$"
+fi
 # 设置 LOG_FILE，供后续路径解析、参数传递或状态判断使用；右侧表达式决定实际值。
 LOG_FILE="$LOG_DIR/$RUN_ID.log"
 # 设置 PID_FILE，供后续路径解析、参数传递或状态判断使用；右侧表达式决定实际值。

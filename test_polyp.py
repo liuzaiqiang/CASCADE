@@ -42,7 +42,8 @@ if __name__ == '__main__':
     parser.add_argument('--allow_candidate_checkpoint', action='store_true', help='explicit diagnostic evaluation of a retained Top-N candidate; not the paper best')
     # 设置解析后的运行参数（opt）：解析实际命令行参数；运行时显式参数覆盖默认配置。
     parser.add_argument('--check_only', action='store_true', help='Validate command, checkpoint metadata and data paths without inference')
-    opt = parser.parse_args()
+    from lib.test_config import parse_test_args
+    opt = parse_test_args(parser, 'polyp')
     if opt.testsize <= 0:
         parser.error('Invalid image size')
     # 从 lib.experiment_paths 引入 check_checkpoint，供本文件的test_polyp.py逻辑调用。

@@ -358,6 +358,8 @@ class SeedQueueTests(unittest.TestCase):
                                 for x in events if x['phase'] == 'train'))
             self.assertFalse(any('topk' in arg for x in events if x['phase'] == 'test'
                                  for arg in x['args']))
+            self.assertFalse(any(arg in ('--batch_size','--max_epochs','--base_lr','--lr','--img_size','--testsize')
+                                 for x in events if x['phase'] == 'test' for arg in x['args']))
 
     # 定义 test_test_failure_stops_queue 函数；形参决定调用者传入的数据、配置及可选行为，函数体负责完成该步骤。
     def test_test_failure_stops_queue(self):

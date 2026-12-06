@@ -312,6 +312,10 @@ if __name__ == "__main__":
     available_cases = validate_volume_files(args.list_dir, args.volume_path, args.eval_split, '.npy.h5', expected=None if args.smoke_test else 12)
     if args.smoke_test and args.max_cases > available_cases:
         parser.error('Smoke case limit exceeds the available cases')
+    if args.save_png:
+        # Exercise the same renderer used for every actual slice, before expensive inference.
+        from utils.segmentation_png import check_png_renderer
+        check_png_renderer()
     if args.check_only:
         print('TEST_PREFLIGHT PASS: command, checkpoint metadata and data paths; model weights not loaded', flush=True)
         sys.exit(0)

@@ -358,36 +358,14 @@ def test_single_volume(image, label, net, classes, patch_size=[256, 256], test_s
         stage('nifti_write_done')
         if save_png and image.ndim == 3:
             stage('png_write_start slices={}'.format(image.shape[0]))
-            # 导入 matplotlib.pyplot as plt，使后续代码可以访问对应库的接口。
-            import matplotlib.pyplot as plt
-            # 导入 matplotlib.colors as mcolors，使后续代码可以访问对应库的接口。
-            import matplotlib.colors as mcolors
-            # 从 segmentation_mask_overlay 引入 overlay_masks，供本文件的test_single_volume逻辑调用。
-            from segmentation_mask_overlay import overlay_masks
-            # 设置names（names）：计算或取得 ['red', 'darkorange', 'yellow', 'forestgreen', 'blue', 'purple', 'magenta', 'cyan', 'deeppink', 'chocolate', 'olive', 'd，供当前 test_single_volume 中的后续语句使用。
-            names = ['red', 'darkorange', 'yellow', 'forestgreen', 'blue', 'purple', 'magenta', 'cyan', 'deeppink', 'chocolate', 'olive', 'deepskyblue', 'darkviolet']
-            # 设置cmap（cmap）：初始化容器，随后按需要填充数据或记录。
-            cmap = {k: mcolors.CSS4_COLORS[k] for k in sorted(mcolors.CSS4_COLORS) if k in names[:classes-1]}
-            # 设置organs（organs）：计算或取得 ['aorta', 'gallbladder', 'left kidney', 'right kidney', 'liver', 'pancreas', 'spleen', 'stomach']，供当前 test_single_volume 中的后续语句使用。
-            organs = ['aorta', 'gallbladder', 'left kidney', 'right kidney', 'liver', 'pancreas', 'spleen', 'stomach']
-            # 遍历 range(image.shape[0])，每次将当前元素绑定给 index，然后执行循环体。
+            # Use the in-repository renderer and already pinned Matplotlib/NumPy dependencies.
+            from utils.segmentation_png import save_slice_png
             for index in range(image.shape[0]):
                 if index and index % 25 == 0:
                     stage('png_progress slices={}/{}'.format(index, image.shape[0]))
-                # 遍历 (("gt", label[index]), ("pred", prediction[index]))，每次将当前元素绑定给 name, labels，然后执行循环体。
                 for name, labels in (("gt", label[index]), ("pred", prediction[index])):
-                    # 设置fig（fig）：计算或取得 overlay_masks(image[index], [labels == i for i in range(1, classes)],，供当前 test_single_volume 中的后续语句使用。
-                    fig = overlay_masks(image[index], [labels == i for i in range(1, classes)],
-                                        # 设置真实标签批次（labels）：计算或取得 organs if classes == 9 else [str(i) for i in range(1, classes)], colors=cmap, mask_alpha=0.5)，供当前 test_single_volume 中的后续语句使用。
-                                        labels=organs if classes == 9 else [str(i) for i in range(1, classes)], colors=cmap, mask_alpha=0.5)
-                    # 进入可能失败的操作区域，由后续异常处理或清理分支处理失败。
-                    try:
-                        # 调用 fig.savefig，执行当前 test_single_volume 所需的操作；参数决定处理对象和行为。
-                        fig.savefig(os.path.join(test_save_path, f"{case}_{index}_{name}.png"), bbox_inches="tight", dpi=300)
-                    # 不论前面的操作成功还是抛出异常，均执行此处的清理步骤。
-                    finally:
-                        # 调用 plt.close，执行当前 test_single_volume 所需的操作；参数决定处理对象和行为。
-                        plt.close(fig)
+                    save_slice_png(image[index], labels, classes,
+                                   os.path.join(test_save_path, f"{case}_{index}_{name}.png"))
             stage('png_write_done')
     # 结束当前函数并将 metric_list 返回调用者，作为后续计算或判断的输入。
     return metric_list

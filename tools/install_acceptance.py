@@ -82,6 +82,8 @@ def check_versions():
     assert np.array_equal(x.numpy(), np.ones((2, 2), dtype=np.float32))
     # 输出当前步骤的配置、指标或诊断信息，便于通过训练/测试日志追踪执行状态。
     print("NUMPY-TORCH bridge PASS", flush=True)
+    from utils.segmentation_png import check_png_renderer
+    check_png_renderer()
 
 
 # 定义 check_model 函数；形参决定调用者传入的数据、配置及可选行为，函数体负责完成该步骤。

@@ -78,10 +78,10 @@ command -v "$PYTHON_BIN" >/dev/null
 # CUDA_DEVICE选择物理显卡；进入Python后可见设备编号从0重新编号，默认单卡。
 # 限制Python可见的物理GPU，进程内重新编号；使用外部已配置值或此处指定的默认值。
 export CUDA_VISIBLE_DEVICES="${CUDA_DEVICE:-0}"
-# 参数覆盖优先级：命令行追加参数 > 环境变量 > 任务默认值；训练目录由Python最终解析值决定。日志名字描述Shell默认值，COMMAND是实际启动参数。
+# 训练参数覆盖：命令行 > 环境变量 > 默认值。测试从权重配置恢复，显式模型/尺寸等冲突则报错。
 # CHECKPOINT必须显式给出，测试不自动扫描model_pth。TOP_N仅Synapse训练使用；评价集与原作者相同，不人为生成额外划分。
 # MAX_TRAIN_BATCHES和MAX_VALID_CASES仅SMOKE_TEST=1使用，限制实际工作量；这不是正式训练超参数。
-# SAVE_PNG仅Synapse测试使用；OUTPUT_DIR仅Polyp测试环境变量入口使用，其余输出可通过Python命令行参数覆盖。
+# SAVE_PNG仅Synapse测试使用；所有测试默认在权重同级新建目录。
 # SEED控制初始化、数据增强及随机采样；同一实验的多个独立seed不能按测试最佳值挑选。
 # 随机种子必须记录。种子固定不等于所有CUDA算子严格确定性，后端版本、工作线程、算法选择也会影响复现。每次独立seed的结果都应保留。
 # 设置 SEED，供后续路径解析、参数传递或状态判断使用；右侧表达式决定实际值。

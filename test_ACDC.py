@@ -173,7 +173,7 @@ if __name__ == "__main__":
     # 设置args.is_pretrain（args.is_pretrain）：计算或取得 True，供当前 inference 中的后续语句使用。
     args.is_pretrain = True
     # 设置args.exp（args.exp）：计算或取得 'TransCASCADE_' + str(args.img_size)，供当前 inference 中的后续语句使用。
-    args.exp = 'TransCASCADE_' + str(args.img_size)
+    args.exp = args.model_variant + '_' + str(args.img_size)
     # 设置本次实验权重目录（snapshot_path）：计算或取得 "{}/{}/{}".format(args.save_path, args.exp, 'TransCASCADE')，供当前 inference 中的后续语句使用。
     config_vit.patches.size = (args.vit_patches_size, args.vit_patches_size)
     # 检查条件 args.vit_name.find('R50') !=-1；仅条件成立时进入下方分支，否则继续检查后续分支。

@@ -94,6 +94,7 @@ def parse_test_args(parser, family, argv=None, environ=None):
             if protocol not in ('paper', 'internal'):
                 raise ValueError('Unknown training polyp protocol')
             restore('polyp_protocol', protocol, 'POLYP_PROTOCOL')
+            args.model_variant = 'PVT-CASCADE'
             args.seed = int(require('seed'))
             if env.get('SEED') not in (None, '') and int(env['SEED']) != args.seed:
                 raise ValueError('Checkpoint config mismatch: SEED')

@@ -332,7 +332,9 @@ if __name__ == "__main__":
     # 设置test_save_path（test_save_path）：根据路径组成规则定位文件或目录；避免将公共输入与本次实验输出混淆。
     test_save_path = args.output_dir or os.path.join(snapshot_path, 'evaluations', evaluation_name + '_' + datetime.now().strftime('%Y%m%d%H%M%S%f'))
 
-    validate_volume_files(args.list_dir, args.volume_path, args.eval_split, '.npy.h5', expected=12)
+    available_cases = validate_volume_files(args.list_dir, args.volume_path, args.eval_split, '.npy.h5', expected=None if args.smoke_test else 12)
+    if args.smoke_test and args.max_cases > available_cases:
+        parser.error('Smoke case limit exceeds the available cases')
     validate_output(test_save_path)
     if args.check_only:
         print('TEST_PREFLIGHT PASS: command, checkpoint metadata and data paths; model weights not loaded', flush=True)

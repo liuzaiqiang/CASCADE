@@ -11,11 +11,21 @@ FAMILY="${2:?synapse, acdc or polyp}"
 shift 2
 if [[ "$MODE" == test ]]; then
   export MPLBACKEND="${MPLBACKEND:-Agg}" PYTHONFAULTHANDLER=1
-  if [[ "${1:-}" == --help || "${1:-}" == -h ]]; then
+  for test_arg in "$@"; do
+  if [[ "$test_arg" == --help || "$test_arg" == -h ]]; then
     printf "Usage: CHECKPOINT=/absolute/run/model.pth CUDA_DEVICE=0 bash sh/start_test_%s.sh [Python options]\n" "$FAMILY"
     printf "CHECKPOINT must sit beside config.json. Synapse/ACDC: MODEL_VARIANT=PVT-CASCADE or TransCASCADE, IMG_SIZE matches training. Polyp: POLYP_PROTOCOL=paper or internal, DATASET_NAME=all or actual dataset. Synapse: SAVE_PNG=0 disables PNG, TEST_NUM_WORKERS=0 avoids shared memory. TEST_CHECK_ONLY=1 validates without inference. TEST_TRACEBACK_SECONDS=120 enables periodic Python stack dumps.\n"
     exit 0
   fi
+  done
+  [[ "${TEST_CHECK_ONLY:-0}" =~ ^[01]$ ]] || { echo "TEST_CHECK_ONLY must be 0 or 1" >&2; exit 2; }
+  [[ "${TEST_TRACEBACK_SECONDS:-0}" =~ ^[0-9]+$ ]] || { echo "TEST_TRACEBACK_SECONDS must be a nonnegative integer" >&2; exit 2; }
+  if [[ "$FAMILY" == polyp && -n "${MODEL_VARIANT:-}" && "$MODEL_VARIANT" != PVT-CASCADE ]]; then
+    echo "Polyp test supports PVT-CASCADE only; unset MODEL_VARIANT or set MODEL_VARIANT=PVT-CASCADE" >&2; exit 2
+  fi
+  for test_arg in "$@"; do
+    if [[ "$test_arg" == --check_only ]]; then export TEST_CHECK_ONLY=1; fi
+  done
 fi
 # 先拒绝非法阶段，避免误入测试分支或者在后台执行非预期命令。
 # 校验当前配置或文件状态，条件不满足时按脚本定义的失败策略处理。
@@ -330,6 +340,7 @@ else
   # 设置 status，供后续路径解析、参数传递或状态判断使用；右侧表达式决定实际值。
   status=$?
   # 将当前参数、状态或错误写入日志，便于定位执行到哪一步。
+  if [[ "$MODE" == test ]]; then printf '%s\n' "$status" > "$LOG_DIR/$RUN_ID.exit_code"; fi
   printf '[ERROR] CUDA/metric preflight failed (exit=%s); see %s\n' "$status" "$LOG_FILE" >&2
   tail -n 20 "$LOG_FILE" >&2
   # 终止当前脚本并返回状态码，避免在前置条件失败后继续执行。

@@ -266,11 +266,12 @@ def calculate_dice_percase(pred, gt):
 # 定义 test_single_volume 函数；形参决定调用者传入的数据、配置及可选行为，函数体负责完成该步骤。
 def test_single_volume(image, label, net, classes, patch_size=[256, 256], test_save_path=None, case=None, z_spacing=1, save_png=False, progress=False):
     # Only standalone tests opt into stage logs; training Top-N keeps quiet.
+    import logging
     import time
     started = time.monotonic()
     def stage(message):
         if progress:
-            print('TEST_STAGE case={} {} elapsed={:.1f}s'.format(case, message, time.monotonic()-started), flush=True)
+            logging.info('TEST_STAGE case=%s %s elapsed=%.1fs', case, message, time.monotonic()-started)
     stage('inference_start')
     # 设置image, label（image, label）：增加或移除指定的单元素维度，使数据匹配模型或指标接口的形状要求。
     image, label = image.squeeze(0).cpu().detach().numpy(), label.squeeze(0).cpu().detach().numpy()

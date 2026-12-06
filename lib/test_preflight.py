@@ -5,6 +5,8 @@ from pathlib import Path
 
 
 def validate_checkpoint_file(path):
+    if not path:
+        raise ValueError('Missing CHECKPOINT: specify the absolute .pth path')
     p = Path(path).expanduser()
     if not p.is_file() or p.stat().st_size == 0:
         raise ValueError("CHECKPOINT must be a nonempty existing .pth file, not a directory: " + str(p))

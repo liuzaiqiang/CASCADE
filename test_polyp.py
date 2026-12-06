@@ -33,7 +33,7 @@ if __name__ == '__main__':
     # 注册命令行选项 --data_root；类型、默认值及约束由本次调用定义，供训练或测试入口解析。
     parser.add_argument('--data_root', default=str(POLYP_ROOT))
     # 注册命令行选项 --output_dir；类型、默认值及约束由本次调用定义，供训练或测试入口解析。
-    parser.add_argument('--output_dir', required=True)
+    parser.add_argument('--output_dir', default=None, help='Optional new direct child of checkpoint directory')
     # 注册命令行选项 --polyp_protocol；类型、默认值及约束由本次调用定义，供训练或测试入口解析。
     parser.add_argument('--polyp_protocol', choices=['internal', 'paper'], default='paper')
     # 注册命令行选项 --paper_root；类型、默认值及约束由本次调用定义，供训练或测试入口解析。
@@ -58,7 +58,7 @@ if __name__ == '__main__':
     # 设置expected_dataset（expected_dataset）：计算或取得 PAPER_DATASET if opt.polyp_protocol == 'paper' else opt.dataset_name，供当前 test_polyp.py 中的后续语句使用。
     expected_dataset = PAPER_DATASET if opt.polyp_protocol == 'paper' else opt.dataset_name
     # 设置opt.pth_path（opt.pth_path）：计算或取得 check_checkpoint(opt.pth_path, {'img_size': opt.testsize, 'dataset_name': expected_dataset})，供当前 test_polyp.py 中的后续语句使用。
-    from lib.test_preflight import validate_checkpoint_file, validate_output, start_diagnostics
+    from lib.test_preflight import validate_checkpoint_file, test_output_dir, create_test_output, start_diagnostics
     opt.pth_path = str(validate_checkpoint_file(opt.pth_path))
     opt.pth_path = check_checkpoint(opt.pth_path, {'img_size': opt.testsize, 'dataset_name': expected_dataset})
     # 设置模型或运行配置（config）：读取指定文件中的数据或权重；文件格式、路径及键名必须与调用约定一致。
@@ -99,6 +99,7 @@ if __name__ == '__main__':
     #torch.cuda.set_device(0)  # set your gpu device
     
     # 设置分割网络（model）：计算或取得 PVT_CASCADE(pretrained=False)，供当前 test_polyp.py 中的后续语句使用。
+    opt.output_dir = str(test_output_dir(opt.pth_path, 'polyp', opt.output_dir))
     # Validate every selected dataset before GPU allocation, including the internal protocol.
     for dataset in names:
         root = (Path(opt.paper_root) / 'cascade_polyp_TestDataset' / dataset if opt.polyp_protocol == 'paper'
@@ -106,13 +107,13 @@ if __name__ == '__main__':
         count = len(pair_index(root))
         if opt.polyp_protocol == 'paper' and count != config['paper_counts'][dataset]:
             raise ValueError('Unexpected paper test count: ' + dataset)
-        validate_output(Path(opt.output_dir) / dataset)
         print('TEST_DATA_READY dataset={} pairs={} root={}'.format(dataset, count, root), flush=True)
-    if (Path(opt.output_dir) / 'summary.csv').exists():
-        raise ValueError('Test summary already exists; choose a new OUTPUT_DIR')
     if opt.check_only:
         print('TEST_PREFLIGHT PASS: command, checkpoint metadata and data paths; model weights not loaded', flush=True)
         raise SystemExit(0)
+    create_test_output(opt.output_dir)
+    from lib.experiment_paths import record
+    record(opt.output_dir, opt, phase='test', family='polyp', checkpoint=opt.pth_path)
     start_diagnostics()
     print('TEST_STAGE model_build_and_cuda', flush=True)
     model = PVT_CASCADE(pretrained=False)

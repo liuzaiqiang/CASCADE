@@ -1,6 +1,8 @@
 """Read-only test command preflight and diagnostic helpers; no model or metric changes."""
 import faulthandler
 import os
+import re
+from datetime import datetime
 from pathlib import Path
 
 
@@ -45,6 +47,47 @@ def validate_output(path):
         parent = parent.parent
     if not parent.is_dir() or not os.access(str(parent), os.W_OK | os.X_OK):
         raise ValueError("Test output parent is not writable: " + str(parent))
+
+
+def test_output_dir(checkpoint, family, requested=None, smoke=False):
+    """Every evaluation is a new direct child of the resolved checkpoint directory."""
+    checkpoint = Path(checkpoint).expanduser().resolve()
+    root = checkpoint.parent
+    if requested:
+        path = Path(requested).expanduser()
+        if not path.is_absolute():
+            path = root / path
+        if path.exists() or path.is_symlink():
+            raise ValueError("Test output already exists; choose a new directory: " + str(path))
+        path = path.resolve()
+        if path.parent != root:
+            raise ValueError("Test output must be a direct child of checkpoint directory: " + str(root))
+    else:
+        stem = re.sub(r"[^A-Za-z0-9_.-]", "_", checkpoint.stem)[:60]
+        prefix = "SMOKE_TEST" if smoke else "test"
+        stamp = datetime.now().strftime("%Y%m%d_%H%M%S_%f")
+        path = root / "{}_{}_{}_{}".format(prefix, family, stem, stamp)
+    validate_output(path)
+    return path
+
+
+def create_test_output(path):
+    """Atomically create a fresh result directory; keep access to the launcher log."""
+    path = Path(path)
+    path.mkdir(exist_ok=False)
+    log = os.environ.get("CASCADE_LOG_FILE")
+    if log and Path(log).is_file():
+        source = Path(log).resolve()
+        target = path / "launcher.log"
+        try:
+            os.link(str(source), str(target))
+        except OSError:
+            try:
+                target.symlink_to(source)
+            except OSError as error:
+                print("TEST_LOG_LINK_WARNING: {}".format(error), flush=True)
+    print("TEST_OUTPUT: {}".format(path), flush=True)
+    return path
 
 
 def start_diagnostics():

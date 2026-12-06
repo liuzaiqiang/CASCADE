@@ -1,6 +1,7 @@
 """根据当前训练receipt或显式seed映射，启动已有测试入口。只调度，不训练、不重算榜单。"""
 # 导入 json，使后续代码可以访问对应库的接口。
 import json
+from datetime import datetime
 # 导入 os，使后续代码可以访问对应库的接口。
 import os
 # 从 pathlib 引入 Path，供本文件的seed_queue_test.py逻辑调用。
@@ -110,6 +111,10 @@ def test_command(family, seed, checkpoint, launcher):
                # 设置IMG_SIZE（IMG_SIZE）：计算或取得 str(cfg["img_size"]), CASCADE_QUEUE_WAIT="1")，供当前 test_command 中的后续语句使用。
                IMG_SIZE=str(cfg["img_size"]), CASCADE_QUEUE_WAIT="1")
     # 设置解析后的运行参数（args）：计算或取得 ["bash", str(launcher)]，供当前 test_command 中的后续语句使用。
+    # 每个队列项在权重同级新建目录；重复种子和同一权重也不会覆盖。
+    stamp = datetime.now().strftime("%Y%m%d_%H%M%S_%f")
+    env["OUTPUT_DIR"] = str(checkpoint.parent / ("test_{}_{}_q{}_{}".format(
+        family, stamp, os.getpid(), os.environ.get("CASCADE_QUEUE_ITEM", "0"))))
     args = ["bash", str(launcher)]
     # 检查条件 family == "polyp"；仅条件成立时进入下方分支，否则继续检查后续分支。
     if family == "polyp":
@@ -134,8 +139,6 @@ def test_command(family, seed, checkpoint, launcher):
             # 调用 env.update，执行当前 test_command 所需的操作；参数决定处理对象和行为。
             env.update(POLYP_PROTOCOL="internal", DATASET_NAME=name, POLYP_ROOT=str(train_path.parent.parent))
         # 调用 env.update，执行当前 test_command 所需的操作；参数决定处理对象和行为。
-        env.update(OUTPUT_DIR=str(checkpoint.parent / "evaluations" / os.environ["CASCADE_QUEUE_ID"] /
-                                   (os.environ["CASCADE_QUEUE_ITEM_STAMP"] + "_" + os.environ.get("CASCADE_QUEUE_ITEM", "0"))))
     # 上述条件不成立时执行此备用分支。
     else:
         # 设置expected_classes（expected_classes）：计算或取得 9 if family == "synapse" else 4，供当前 test_command 中的后续语句使用。

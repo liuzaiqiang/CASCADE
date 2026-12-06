@@ -281,7 +281,7 @@ if __name__ == "__main__":
     # 检查条件 args.model_variant == 'PVT-CASCADE'；仅条件成立时进入下方分支，否则继续检查后续分支。
     from lib.experiment_paths import check_checkpoint
     # 设置snapshot（snapshot）：计算或取得 check_checkpoint(args.checkpoint, {'model_variant': args.model_variant, 'img_size': args.img_size, 'num_classes': args.n，供当前 inference 中的后续语句使用。
-    from lib.test_preflight import validate_checkpoint_file, validate_volume_files, validate_output
+    from lib.test_preflight import validate_checkpoint_file, validate_volume_files, test_output_dir, create_test_output
     args.checkpoint = str(validate_checkpoint_file(args.checkpoint))
     snapshot = check_checkpoint(args.checkpoint, {'model_variant': args.model_variant, 'img_size': args.img_size, 'num_classes': args.num_classes})
     # 检查条件 args.model_variant == 'TransCASCADE'；仅条件成立时进入下方分支，否则继续检查后续分支。
@@ -310,7 +310,6 @@ if __name__ == "__main__":
     snapshot_name = snapshot_path.split('/')[-1]
 
     # 从 datetime 引入 datetime，供本文件的inference逻辑调用。
-    from datetime import datetime
     # 检查条件 args.smoke_test；仅条件成立时进入下方分支，否则继续检查后续分支。
     if args.smoke_test:
         # 设置args.max_cases（args.max_cases）：计算或取得 args.max_cases or 1，供当前 inference 中的后续语句使用。
@@ -328,18 +327,18 @@ if __name__ == "__main__":
         # 显式抛出异常 ValueError('Limited case evaluation is not a full author-protocol test')，停止当前无效流程，保留报错信息供排查。
         raise ValueError('Limited case evaluation is not a full author-protocol test')
     # 设置evaluation_name（evaluation_name）：计算或取得 ('SMOKE_TEST_' if args.smoke_test else '') + args.eval_split，供当前 inference 中的后续语句使用。
-    evaluation_name = ('SMOKE_TEST_' if args.smoke_test else '') + args.eval_split
     # 设置test_save_path（test_save_path）：根据路径组成规则定位文件或目录；避免将公共输入与本次实验输出混淆。
-    test_save_path = args.output_dir or os.path.join(snapshot_path, 'evaluations', evaluation_name + '_' + datetime.now().strftime('%Y%m%d%H%M%S%f'))
+    test_save_path = str(test_output_dir(snapshot, 'synapse', args.output_dir, smoke=args.smoke_test))
+    args.output_dir = test_save_path
 
     available_cases = validate_volume_files(args.list_dir, args.volume_path, args.eval_split, '.npy.h5', expected=None if args.smoke_test else 12)
     if args.smoke_test and args.max_cases > available_cases:
         parser.error('Smoke case limit exceeds the available cases')
-    validate_output(test_save_path)
     if args.check_only:
         print('TEST_PREFLIGHT PASS: command, checkpoint metadata and data paths; model weights not loaded', flush=True)
         sys.exit(0)
     from lib.test_preflight import start_diagnostics
+    create_test_output(test_save_path)
     start_diagnostics()
     print('TEST_STAGE model_build_and_cuda', flush=True)
     if args.model_variant == 'PVT-CASCADE':
@@ -349,7 +348,6 @@ if __name__ == "__main__":
 
 
     # 调用 os.makedirs，执行当前 inference 所需的操作；参数决定处理对象和行为。
-    os.makedirs(test_save_path, exist_ok=False)
     # 从 lib.experiment_paths 引入 record，供本文件的inference逻辑调用。
     from lib.experiment_paths import record
     # 调用 record，执行当前 inference 所需的操作；参数决定处理对象和行为。

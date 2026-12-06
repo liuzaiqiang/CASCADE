@@ -14,7 +14,7 @@ if [[ "$MODE" == test ]]; then
   for test_arg in "$@"; do
   if [[ "$test_arg" == --help || "$test_arg" == -h ]]; then
     printf "Usage: CHECKPOINT=/absolute/run/model.pth CUDA_DEVICE=0 bash sh/start_test_%s.sh [Python options]\n" "$FAMILY"
-    printf "CHECKPOINT must sit beside config.json. Synapse/ACDC: MODEL_VARIANT=PVT-CASCADE or TransCASCADE, IMG_SIZE matches training. Polyp: POLYP_PROTOCOL=paper or internal, DATASET_NAME=all or actual dataset. Synapse: SAVE_PNG=0 disables PNG, TEST_NUM_WORKERS=0 avoids shared memory. TEST_CHECK_ONLY=1 validates without inference. TEST_TRACEBACK_SECONDS=120 enables periodic Python stack dumps.\n"
+    printf "CHECKPOINT must sit beside config.json. Test results are written to a new timestamped folder directly beside CHECKPOINT. Synapse/ACDC: MODEL_VARIANT=PVT-CASCADE or TransCASCADE, IMG_SIZE matches training. Polyp: POLYP_PROTOCOL=paper or internal, DATASET_NAME=all or actual dataset. Synapse: SAVE_PNG=0 disables PNG, TEST_NUM_WORKERS=0 avoids shared memory. TEST_CHECK_ONLY=1 validates without inference. TEST_TRACEBACK_SECONDS=120 enables periodic Python stack dumps.\n"
     exit 0
   fi
   done
@@ -229,7 +229,7 @@ case "$FAMILY" in
     COMMON=(--dataset_name "$DATASET_NAME" --testsize "$IMG_SIZE" --data_root "$POLYP_ROOT")
 # 任务专属参数通过数组追加，保证其真正传入对应argparse入口；测试必须提供指定权重，不能依据测试结果自动挑选候选权重。
     # 设置 ARGS，供后续路径解析、参数传递或状态判断使用；右侧表达式决定实际值。
-    ARGS=(--pth_path "${CHECKPOINT:-}" --output_dir "${OUTPUT_DIR:-$PROJECT_DIR/predictions/$(date +%Y%m%d%H%M%S%N)}" --polyp_protocol "$POLYP_PROTOCOL")
+    ARGS=(--pth_path "${CHECKPOINT:-}" --polyp_protocol "$POLYP_PROTOCOL")
     # 判断此条件是否成立，按结果进入对应分支；不满足则继续备用处理。
     if [[ "$POLYP_PROTOCOL" == paper && -n "${PAPER_POLYP_ROOT:-}" ]]; then ARGS+=(--paper_root "$PAPER_POLYP_ROOT"); fi
   fi
@@ -238,6 +238,8 @@ case "$FAMILY" in
 esac
 # 校验当前配置或文件状态，条件不满足时按脚本定义的失败策略处理。
 [[ "$MODE" == train || "$MODE" == test ]]
+# All test entries derive output from the actual checkpoint. Optional overrides must be a new direct child.
+if [[ "$MODE" == test && -n "${OUTPUT_DIR:-}" ]]; then ARGS+=(--output_dir "$OUTPUT_DIR"); fi
 # 测试不读取编码器预训练文件，只严格加载完整分割权重。
 # 判断此条件是否成立，按结果进入对应分支；不满足则继续备用处理。
 if [[ "$MODE" == train ]]; then

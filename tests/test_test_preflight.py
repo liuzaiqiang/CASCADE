@@ -7,7 +7,8 @@ import subprocess
 import tempfile
 import unittest
 
-from lib.test_preflight import validate_checkpoint_file, validate_volume_files, validate_output
+from lib.test_preflight import (validate_checkpoint_file, validate_volume_files, validate_output,
+                                test_output_dir, create_test_output)
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -48,6 +49,45 @@ class TestPreflight(unittest.TestCase):
             validate_output(root / 'new' / 'test')
             with self.assertRaisesRegex(ValueError, 'already exists'):
                 validate_output(root)
+
+    def test_checkpoint_sibling_output(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            checkpoint = root / 'epoch_001_dice_80.00_hd95_20.00.pth'
+            checkpoint.write_bytes(b'fixture')
+            for family in ('synapse', 'acdc', 'polyp'):
+                path = test_output_dir(checkpoint, family)
+                self.assertEqual(path.parent, root.resolve())
+                self.assertRegex(path.name, r'^test_' + family + r'_.*_\d{8}_\d{6}_\d{6}
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            for command, expected in [('exit 0', 0), ('exit 7', 7), ('kill -KILL $$', 137)]:
+                pidfile, exitfile = root / 'pid', root / 'exit_code'
+                run = subprocess.run(['bash', str(ROOT / 'sh/test_supervisor.sh'),
+                                      str(root / 'log'), str(pidfile), str(exitfile),
+                                      'bash', '-c', command], capture_output=True, text=True, timeout=5)
+                self.assertEqual(run.returncode, expected)
+                self.assertEqual(int(exitfile.read_text()), expected)
+                self.assertGreater(int(pidfile.read_text()), 0)
+                self.assertIn('TASK_EXIT_CODE={}'.format(expected), run.stdout)
+
+
+if __name__ == '__main__':
+    unittest.main()
+)
+                self.assertFalse(path.exists())
+                with contextlib.redirect_stdout(io.StringIO()):
+                    create_test_output(path)
+                self.assertTrue(path.is_dir())
+                with self.assertRaisesRegex(ValueError, 'already exists'):
+                    test_output_dir(checkpoint, family, str(path))
+                self.assertNotEqual(test_output_dir(checkpoint, family), path)
+            self.assertTrue(test_output_dir(checkpoint, 'synapse', smoke=True).name.startswith('SMOKE_TEST_'))
+            with self.assertRaisesRegex(ValueError, 'direct child'):
+                test_output_dir(checkpoint, 'polyp', str(root / 'nested' / 'result'))
+            with self.assertRaisesRegex(ValueError, 'direct child'):
+                test_output_dir(checkpoint, 'acdc', str(root.parent / 'outside'))
+            self.assertEqual(test_output_dir(checkpoint, 'polyp', 'manual_test'), root / 'manual_test')
 
     def test_supervisor_real_exit(self):
         with tempfile.TemporaryDirectory() as tmp:

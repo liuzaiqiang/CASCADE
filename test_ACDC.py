@@ -130,6 +130,7 @@ if __name__ == "__main__":
     # 注册命令行选项 --model_variant；类型、默认值及约束由本次调用定义，供训练或测试入口解析。
     parser.add_argument('--model_variant', choices=['PVT-CASCADE','TransCASCADE'], default='TransCASCADE')
     # 设置解析后的运行参数（args）：解析实际命令行参数；运行时显式参数覆盖默认配置。
+    parser.add_argument('--output_dir', default=None, help='Optional new direct child of checkpoint directory')
     parser.add_argument('--check_only', action='store_true', help='Validate command, checkpoint metadata and data paths without inference')
     args = parser.parse_args()
     if args.img_size <= 0 or args.vit_patches_size <= 0:
@@ -203,7 +204,7 @@ if __name__ == "__main__":
     # 检查条件 args.model_variant == 'PVT-CASCADE'；仅条件成立时进入下方分支，否则继续检查后续分支。
     from lib.experiment_paths import check_checkpoint
     # 设置snapshot（snapshot）：计算或取得 check_checkpoint(args.checkpoint, {'model_variant': args.model_variant, 'img_size': args.img_size, 'num_classes': args.n，供当前 inference 中的后续语句使用。
-    from lib.test_preflight import validate_checkpoint_file, validate_volume_files, validate_output
+    from lib.test_preflight import validate_checkpoint_file, validate_volume_files, test_output_dir, create_test_output
     args.checkpoint = str(validate_checkpoint_file(args.checkpoint))
     snapshot = check_checkpoint(args.checkpoint, {'model_variant': args.model_variant, 'img_size': args.img_size, 'num_classes': args.num_classes})
     # 检查条件 args.model_variant == 'TransCASCADE'；仅条件成立时进入下方分支，否则继续检查后续分支。
@@ -216,16 +217,16 @@ if __name__ == "__main__":
     snapshot_name = snapshot_path.split('/')[-1]
 
     # 从 datetime 引入 datetime，供本文件的inference逻辑调用。
-    from datetime import datetime
     # 设置test_save_path（test_save_path）：根据路径组成规则定位文件或目录；避免将公共输入与本次实验输出混淆。
-    test_save_path = os.path.join(snapshot_path, 'evaluations', datetime.now().strftime('%Y%m%d%H%M%S%f'))
+    test_save_path = str(test_output_dir(snapshot, 'acdc', args.output_dir))
+    args.output_dir = test_save_path
 
     validate_volume_files(args.list_dir, args.volume_path, 'test')
-    validate_output(test_save_path)
     if args.check_only:
         print('TEST_PREFLIGHT PASS: command, checkpoint metadata and data paths; model weights not loaded', flush=True)
         sys.exit(0)
     from lib.test_preflight import start_diagnostics
+    create_test_output(test_save_path)
     start_diagnostics()
     print('TEST_STAGE model_build_and_cuda', flush=True)
     if args.model_variant == 'PVT-CASCADE':
@@ -235,7 +236,6 @@ if __name__ == "__main__":
 
 
     # 调用 os.makedirs，执行当前 inference 所需的操作；参数决定处理对象和行为。
-    os.makedirs(test_save_path, exist_ok=False)
     # 从 lib.experiment_paths 引入 record，供本文件的inference逻辑调用。
     from lib.experiment_paths import record
     # 调用 record，执行当前 inference 所需的操作；参数决定处理对象和行为。

@@ -24,7 +24,8 @@ export CHECKPOINT="${CHECKPOINT:-}"
 # 作者协议数据根，默认上四级data/polyp；需包含两个cascade_polyp专用目录。
 # export PAPER_POLYP_ROOT="/absolute/path/to/polyp"
 # 可选：预测输出目录，默认自动生成唯一时间戳目录。
-# export OUTPUT_DIR="/absolute/path/to/predictions"
+# 默认在 CHECKPOINT 同级自动创建带时间戳的测试目录；无需配置 OUTPUT_DIR。
+# 可选：指定权重同级尚不存在的新目录，例如 export OUTPUT_DIR="test_manual"
 # internal协议专用根；不影响paper协议。
 # export POLYP_ROOT="/absolute/path/to/cascade_polyp_target"
 

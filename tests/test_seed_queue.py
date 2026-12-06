@@ -294,6 +294,8 @@ class SeedQueueTests(unittest.TestCase):
         dirs = [x['args'][x['args'].index('--output_dir')+1] for x in starts]
         # 调用 self.assertEqual，执行当前 test_repeated_seed_test_only_polyp 所需的操作；参数决定处理对象和行为。
         self.assertEqual(len(set(dirs)), 2)
+        self.assertTrue(all(Path(d).parent == checkpoint.parent for d in dirs))
+        self.assertTrue(all(Path(d).name.startswith('test_polyp_') for d in dirs))
 
     # 定义 test_invalid_seeds 函数；形参决定调用者传入的数据、配置及可选行为，函数体负责完成该步骤。
     def test_invalid_seeds(self):

@@ -61,7 +61,7 @@ if phase == 'train':
         name = 'epoch_001_dice_80.1234_hd95_12.1234.pth'
         (root/'synapse_topk_manifest.json').write_text(json.dumps({'entries':[{'checkpoint':name}]}))
     if family == 'polyp':
-        name = 'PolypPVT-CASCADE.pth'
+        name = 'Polyp' + cfg['model_variant'] + '.pth'
     (root/name).write_bytes(b'mock')
     print('RUN_OUTPUT:', root, flush=True)
 else:
@@ -232,6 +232,18 @@ class SeedQueueTests(unittest.TestCase):
             if family == 'polyp':
                 # 调用 self.assertTrue，执行当前 test_other_datasets_with_topn 所需的操作；参数决定处理对象和行为。
                 self.assertTrue(all('ColonDB' in x['args'] for x in events))
+
+    def test_colondb_transcascade_train_test(self):
+        out = self.launch('polyp', [2222, 3407], MODEL_VARIANT='TransCASCADE',
+                          QUEUE_MODE='train-test', POLYP_PROTOCOL='')
+        events = self.wait_result(out, 0)
+        self.assertEqual([(x['phase'], x['event']) for x in events],
+                         [('train', 'START'), ('train', 'END'), ('test', 'START'), ('test', 'END')] * 2)
+        for train, test in ((events[0], events[2]), (events[4], events[6])):
+            self.assertEqual(train['args'][train['args'].index('--model_variant') + 1], 'TransCASCADE')
+            self.assertEqual(train['args'][train['args'].index('--dataset_name') + 1], 'ColonDB')
+            checkpoint = Path(test['args'][test['args'].index('--pth_path') + 1])
+            self.assertEqual(checkpoint.name, 'PolypTransCASCADE.pth')
 
     # 定义 test_preflight_failure 函数；形参决定调用者传入的数据、配置及可选行为，函数体负责完成该步骤。
     def test_preflight_failure(self):

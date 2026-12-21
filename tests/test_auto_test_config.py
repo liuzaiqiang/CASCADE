@@ -7,6 +7,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
+from lib.polyp_model import add_polyp_model_args
 from lib.test_config import parse_test_args
 
 
@@ -19,6 +20,7 @@ def parser_for(family):
         parser.add_argument('--polyp_protocol', default='paper')
         parser.add_argument('--paper_root')
         parser.add_argument('--data_root', default='/unused')
+        add_polyp_model_args(parser)
     else:
         parser.add_argument('--checkpoint', required=True)
         for key, default in dict(img_size=224, num_classes=9, seed=2222,
@@ -107,6 +109,22 @@ class AutoConfigTests(unittest.TestCase):
             self.parse('polyp',cfg,env={'POLYP_PROTOCOL':'internal'})
         with self.assertRaises(SystemExit):
             self.parse('polyp',cfg,env={'MODEL_VARIANT':'TransCASCADE'})
+
+    def test_colondb_transcascade_checkpoint_configuration(self):
+        cfg = dict(model_variant='TransCASCADE', vit_name='R50-ViT-B_16', n_skip=3,
+                   vit_patches_size=16, img_size=352, seed=3407, dataset_name='ColonDB',
+                   polyp_protocol='internal', train_path=str(self.root / 'ColonDB' / 'train'))
+        opt = self.parse('polyp', cfg, ('--model_variant', 'TransCASCADE'),
+                         {'VIT_NAME': 'R50-ViT-B_16', 'IMG_SIZE': '352'})
+        self.assertEqual((opt.model_variant, opt.vit_name, opt.n_skip, opt.vit_patches_size),
+                         ('TransCASCADE', 'R50-ViT-B_16', 3, 16))
+        with self.assertRaises(SystemExit):
+            self.parse('polyp', cfg, ('--model_variant', 'PVT-CASCADE'))
+        with self.assertRaises(SystemExit):
+            self.parse('polyp', cfg, env={'VIT_PATCHES_SIZE': '32'})
+        del cfg['vit_name']
+        with self.assertRaises(SystemExit):
+            self.parse('polyp', cfg)
 
 
 if __name__ == '__main__':

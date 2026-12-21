@@ -13,8 +13,8 @@ import logging
 # 导入 math，使后续代码可以访问对应库的接口。
 import math
 
-# 从 os.path 引入 join as pjoin，供本文件的cnn_vit_backbone.py逻辑调用。
-from os.path import join as pjoin
+# ViT checkpoint keys use forward slashes on every platform.
+from posixpath import join as pjoin
 
 # 导入 torch，使后续代码可以访问对应库的接口。
 import torch

@@ -20,9 +20,6 @@ if [[ "$MODE" == test ]]; then
   done
   [[ "${TEST_CHECK_ONLY:-0}" =~ ^[01]$ ]] || { echo "TEST_CHECK_ONLY must be 0 or 1" >&2; exit 2; }
   [[ "${TEST_TRACEBACK_SECONDS:-0}" =~ ^[0-9]+$ ]] || { echo "TEST_TRACEBACK_SECONDS must be a nonnegative integer" >&2; exit 2; }
-  if [[ "$FAMILY" == polyp && -n "${MODEL_VARIANT:-}" && "$MODEL_VARIANT" != PVT-CASCADE ]]; then
-    echo "Polyp test supports PVT-CASCADE only; unset MODEL_VARIANT or set MODEL_VARIANT=PVT-CASCADE" >&2; exit 2
-  fi
   for test_arg in "$@"; do
     if [[ "$test_arg" == --check_only ]]; then export TEST_CHECK_ONLY=1; fi
   done
@@ -172,68 +169,17 @@ case "$FAMILY" in
   fi
   ;;
  polyp)
-# 模型变体区分PVT编码器与CNN-ViT混合编码器；对应权重结构不同，不可混用。默认值参照原作者入口及本次PVT对比目标。
-  # 设置 VARIANT，供后续路径解析、参数传递或状态判断使用；右侧表达式决定实际值。
-  VARIANT=PVT-CASCADE
-# DATASET_NAME指定共享cascade_polyp_target目录下的具体息肉数据集；ColonDB、Kvasir与ClinicDB不能在未核实划分时混用或将内部训练当作外部泛化。
-  # 设置 POLYP_PROTOCOL，供后续路径解析、参数传递或状态判断使用；右侧表达式决定实际值。
-  POLYP_PROTOCOL="${POLYP_PROTOCOL:-paper}"
-  # 校验当前配置或文件状态，条件不满足时按脚本定义的失败策略处理。
-  [[ "$POLYP_PROTOCOL" == internal || "$POLYP_PROTOCOL" == paper ]] || { echo "Invalid POLYP_PROTOCOL" >&2; exit 2; }
-  # 判断此条件是否成立，按结果进入对应分支；不满足则继续备用处理。
-  if [[ "$POLYP_PROTOCOL" == paper ]]; then
-    # 判断此条件是否成立，按结果进入对应分支；不满足则继续备用处理。
-    if [[ "$MODE" == train ]]; then DATASET_NAME=Kvasir_ClinicDB; else DATASET_NAME="${DATASET_NAME:-all}"; fi
-  # 前述条件不满足时执行以下替代逻辑。
-  else
-    # 设置 DATASET_NAME，供后续路径解析、参数传递或状态判断使用；右侧表达式决定实际值。
-    DATASET_NAME="${DATASET_NAME:-ColonDB}"
-  fi
-  # 校验当前配置或文件状态，条件不满足时按脚本定义的失败策略处理。
-  [[ "$DATASET_NAME" =~ ^[A-Za-z0-9_-]+$ ]]
-# IMG_SIZE定义网络输入高宽；BATCH_SIZE定义一次数据加载的样本数量；MAX_EPOCHS决定完整训练轮数；BASE_LR决定优化器初始学习率。修改任一值会改变实验配置，尤其Polyp每个batch含三尺度更新，显存和更新次数不能只按名义batch推断。
-  # 设置 IMG_SIZE，供后续路径解析、参数传递或状态判断使用；右侧表达式决定实际值。
+  VARIANT="${MODEL_VARIANT:-PVT-CASCADE}"
   IMG_SIZE="${IMG_SIZE:-352}"; BATCH_SIZE="${BATCH_SIZE:-16}"; MAX_EPOCHS="${MAX_EPOCHS:-100}"; BASE_LR="${BASE_LR:-0.0001}"
-# 数据加载子进程数可依服务器CPU和共享内存调整；0通常用于排查多进程读取问题。增加worker不会增大模型参数，但可能增加内存占用。
-  # 设置 NUM_WORKERS，供后续路径解析、参数传递或状态判断使用；右侧表达式决定实际值。
   NUM_WORKERS="${NUM_WORKERS:-4}"
-# 该参数覆盖息肉数据根，不是某张图像的路径；子目录必须包含训练、验证或测试的images/masks，并由真实数据验证确保一一对应。
-  # 设置 POLYP_ROOT，供后续路径解析、参数传递或状态判断使用；右侧表达式决定实际值。
-  POLYP_ROOT="${POLYP_ROOT:-$DATA_ROOT/polyp/cascade_polyp_target}"
-  # 判断此条件是否成立，按结果进入对应分支；不满足则继续备用处理。
-  if [[ "$MODE" == train ]]; then
-    # 设置 ENTRY，供后续路径解析、参数传递或状态判断使用；右侧表达式决定实际值。
-    ENTRY=train_polyp.py
-    # 设置 COMMON，供后续路径解析、参数传递或状态判断使用；右侧表达式决定实际值。
-    COMMON=(--dataset_name "$DATASET_NAME" --img_size "$IMG_SIZE" --batchsize "$BATCH_SIZE" --epoch "$MAX_EPOCHS" --lr "$BASE_LR" --seed "$SEED" --num_workers "$NUM_WORKERS")
-# 任务专属参数通过数组追加，保证其真正传入对应argparse入口；测试必须提供指定权重，不能依据测试结果自动挑选候选权重。
-    # 判断此条件是否成立，按结果进入对应分支；不满足则继续备用处理。
-    if [[ "$POLYP_PROTOCOL" == paper ]]; then
-      # 设置 ARGS，供后续路径解析、参数传递或状态判断使用；右侧表达式决定实际值。
-      ARGS=(--polyp_protocol paper --paper_root "${PAPER_POLYP_ROOT:-$DATA_ROOT/polyp}")
-      # 判断此条件是否成立，按结果进入对应分支；不满足则继续备用处理。
-      if [[ -n "${PAPER_TRAIN_PATH:-}" ]]; then ARGS+=(--train_path "$PAPER_TRAIN_PATH"); fi
-      # 判断此条件是否成立，按结果进入对应分支；不满足则继续备用处理。
-      if [[ -n "${PAPER_VAL_PATH:-}" ]]; then echo "Paper protocol does not use independent validation" >&2; exit 2; fi
-    # 前述条件不满足时执行以下替代逻辑。
-    else
-      # 设置 ARGS，供后续路径解析、参数传递或状态判断使用；右侧表达式决定实际值。
-      ARGS=(--polyp_protocol internal --train_path "$POLYP_ROOT/$DATASET_NAME/train" --val_path "$POLYP_ROOT/$DATASET_NAME/val")
-    fi
-    # 在参数数组中追加选项，保持每个路径和参数值的独立边界。
-    ARGS+=(--polyp_topk_enabled "${POLYP_TOPK_ENABLED:-1}" --polyp_topk_size "${POLYP_TOPK_SIZE:-6}" --polyp_topk_dice_threshold "${POLYP_TOPK_DICE_THRESHOLD:-0.0}")
-  # 前述条件不满足时执行以下替代逻辑。
-  else
-    # 设置 ENTRY，供后续路径解析、参数传递或状态判断使用；右侧表达式决定实际值。
-    ENTRY=test_polyp.py
-    # 设置 COMMON，供后续路径解析、参数传递或状态判断使用；右侧表达式决定实际值。
-    COMMON=(--dataset_name "$DATASET_NAME" --testsize "$IMG_SIZE" --data_root "$POLYP_ROOT")
-# 任务专属参数通过数组追加，保证其真正传入对应argparse入口；测试必须提供指定权重，不能依据测试结果自动挑选候选权重。
-    # 设置 ARGS，供后续路径解析、参数传递或状态判断使用；右侧表达式决定实际值。
-    ARGS=(--pth_path "${CHECKPOINT:-}" --polyp_protocol "$POLYP_PROTOCOL")
-    # 判断此条件是否成立，按结果进入对应分支；不满足则继续备用处理。
-    if [[ "$POLYP_PROTOCOL" == paper && -n "${PAPER_POLYP_ROOT:-}" ]]; then ARGS+=(--paper_root "$PAPER_POLYP_ROOT"); fi
+  ENTRY=train_polyp.py
+  COMMON=(--model_variant "$VARIANT" --img_size "$IMG_SIZE" --batchsize "$BATCH_SIZE" --epoch "$MAX_EPOCHS" --lr "$BASE_LR" --seed "$SEED" --num_workers "$NUM_WORKERS")
+  ARGS=(--polyp_topk_enabled "${POLYP_TOPK_ENABLED:-1}" --polyp_topk_size "${POLYP_TOPK_SIZE:-6}" --polyp_topk_dice_threshold "${POLYP_TOPK_DICE_THRESHOLD:-0.0}")
+  if [[ -n "${DATASET_NAME:-}" ]]; then
+    [[ "$DATASET_NAME" =~ ^[A-Za-z0-9_-]+$ ]] || { echo "Invalid DATASET_NAME" >&2; exit 2; }
+    ARGS+=(--dataset_name "$DATASET_NAME")
   fi
+  if [[ -n "${POLYP_PROTOCOL:-}" ]]; then ARGS+=(--polyp_protocol "$POLYP_PROTOCOL"); fi
   ;;
  *) echo "Unsupported family: $FAMILY" >&2; exit 2;;
 esac
@@ -262,6 +208,9 @@ if [[ "$MODE" == test && -n "${OUTPUT_DIR:-}" ]]; then ARGS+=(--output_dir "$OUT
 if [[ "$MODE" == train ]]; then
   # 在参数数组中追加选项，保持每个路径和参数值的独立边界。
   ARGS+=(--save_last "${SAVE_LAST:-1}")
+  if [[ -n "${VIT_NAME:-}" ]]; then ARGS+=(--vit_name "$VIT_NAME"); fi
+  if [[ -n "${N_SKIP:-}" ]]; then ARGS+=(--n_skip "$N_SKIP"); fi
+  if [[ -n "${VIT_PATCHES_SIZE:-}" ]]; then ARGS+=(--vit_patches_size "$VIT_PATCHES_SIZE"); fi
 fi
 # 判断此条件是否成立，按结果进入对应分支；不满足则继续备用处理。
 if [[ "$MODE" == train && -n "${PRETRAINED_WEIGHT:-}" ]]; then ARGS+=(--pretrained_weight "$PRETRAINED_WEIGHT"); fi

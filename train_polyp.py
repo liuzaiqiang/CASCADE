@@ -23,8 +23,8 @@ from torch.nn.modules.loss import CrossEntropyLoss
 # 导入 matplotlib.pyplot as plt，使后续代码可以访问对应库的接口。
 import matplotlib.pyplot as plt
 
-# 从 lib.networks 引入 PVT_CASCADE，供本文件的train_polyp.py逻辑调用。
-from lib.networks import PVT_CASCADE
+from lib.polyp_model import (TRANS_VARIANT, add_polyp_model_args, build_polyp_model,
+                             polyp_pretrained_path, polyp_training_scales, validate_polyp_model_args)
 # 从 utils.dataloader 引入 get_loader, test_dataset，供本文件的train_polyp.py逻辑调用。
 from utils.dataloader import get_loader, test_dataset
 # 从 utils.utils 引入梯度裁剪和学习率调整函数。
@@ -124,14 +124,13 @@ def test(model, path, dataset):
     return DSC / num1, num1
 
 # 定义 train 函数；形参决定调用者传入的数据、配置及可选行为，函数体负责完成该步骤。
-def train(train_loader, model, optimizer, epoch, test_path, model_name = 'PVT-CASCADE'):
+def train(train_loader, model, optimizer, epoch, test_path, model_name):
     # 切换到训练模式，使BatchNorm与Dropout按训练行为工作；不等同于启用梯度计算。
     model.train()
     epoch_begin = time.monotonic()
     # 声明 best 使用模块级状态，使函数内赋值能够更新同一变量。
     global best
-    # 设置size_rates（size_rates）：计算或取得 [0.75, 1, 1.25]，供当前 train 中的后续语句使用。
-    size_rates = [0.75, 1, 1.25] 
+    size_rates = polyp_training_scales(opt.model_variant)
     # 设置epoch_loss_sum（epoch_loss_sum）：计算或取得 0.0，供当前 train 中的后续语句使用。
     epoch_loss_sum = 0.0
     # 设置epoch_samples（epoch_samples）：计算或取得 0，供当前 train 中的后续语句使用。
@@ -294,20 +293,17 @@ if __name__ == '__main__':
     dict_plot = {name: [] for name in ['validation', 'test', 'CVC-300', 'CVC-ClinicDB', 'Kvasir', 'CVC-ColonDB', 'ETIS-LaribPolypDB']}
     # 设置name（name）：计算或取得 ['CVC-300', 'CVC-ClinicDB', 'Kvasir', 'CVC-ColonDB', 'ETIS-LaribPolypDB', 'test']，供当前 train 中的后续语句使用。
     name = ['CVC-300', 'CVC-ClinicDB', 'Kvasir', 'CVC-ColonDB', 'ETIS-LaribPolypDB', 'test']
-    ##################model_name#############################
-    # 设置model_name（model_name）：计算或取得 'PolypPVT-CASCADE'，供当前 train 中的后续语句使用。
-    model_name = 'PolypPVT-CASCADE'
     ###############################################
     # 设置命令行参数解析器（parser）：计算或取得 argparse.ArgumentParser()，供当前 train 中的后续语句使用。
     parser = argparse.ArgumentParser()
 
     # 注册命令行选项 --epoch；类型、默认值及约束由本次调用定义，供训练或测试入口解析。
-    parser.add_argument('--epoch', type=int,
+    parser.add_argument('--epoch', '--max_epochs', type=int,
                         # 设置default（default）：计算或取得 100, help='epoch number')，供当前 train 中的后续语句使用。
                         default=100, help='epoch number')
 
     # 注册命令行选项 --lr；类型、默认值及约束由本次调用定义，供训练或测试入口解析。
-    parser.add_argument('--lr', type=float,
+    parser.add_argument('--lr', '--base_lr', type=float,
                         # 设置default（default）：计算或取得 1e-4, help='learning rate')，供当前 train 中的后续语句使用。
                         default=1e-4, help='learning rate')
 
@@ -322,7 +318,7 @@ if __name__ == '__main__':
                         default=False, help='choose to do random flip rotation')
 
     # 注册命令行选项 --batchsize；类型、默认值及约束由本次调用定义，供训练或测试入口解析。
-    parser.add_argument('--batchsize', type=int,
+    parser.add_argument('--batchsize', '--batch_size', type=int,
                         # 设置default（default）：计算或取得 16, help='training batch size')，供当前 train 中的后续语句使用。
                         default=16, help='training batch size')
 
@@ -366,7 +362,8 @@ if __name__ == '__main__':
                         default=str(MODEL_OUTPUT_ROOT))
 
     # 注册命令行选项 --dataset_name；类型、默认值及约束由本次调用定义，供训练或测试入口解析。
-    parser.add_argument('--dataset_name', default='ColonDB')
+    parser.add_argument('--dataset_name', default=None)
+    add_polyp_model_args(parser)
     # 注册命令行选项 --seed；类型、默认值及约束由本次调用定义，供训练或测试入口解析。
     parser.add_argument('--seed', type=int, default=2222)
     # 注册命令行选项 --num_workers；类型、默认值及约束由本次调用定义，供训练或测试入口解析。
@@ -376,7 +373,8 @@ if __name__ == '__main__':
     # 注册命令行选项 --save_last；类型、默认值及约束由本次调用定义，供训练或测试入口解析。
     parser.add_argument('--save_last', type=int, choices=[0, 1], default=1)
     # 注册命令行选项 --polyp_protocol；类型、默认值及约束由本次调用定义，供训练或测试入口解析。
-    parser.add_argument('--polyp_protocol', choices=['internal', 'paper'], default='paper')
+    parser.add_argument('--polyp_protocol', choices=['internal', 'paper'], default=None,
+                        help='defaults to paper for the joint pool and internal for a named dataset')
     # 注册命令行选项 --paper_root；类型、默认值及约束由本次调用定义，供训练或测试入口解析。
     parser.add_argument('--paper_root', default=None, help='Author polyp root containing cascade_polyp_TrainDataset and cascade_polyp_TestDataset')
     # 注册命令行选项 --polyp_topk_enabled；类型、默认值及约束由本次调用定义，供训练或测试入口解析。
@@ -387,6 +385,11 @@ if __name__ == '__main__':
     parser.add_argument('--polyp_topk_dice_threshold', type=float, default=0.0, help='minimum selection Dice in percent [0,100]')
     # 设置解析后的运行参数（opt）：解析实际命令行参数；运行时显式参数覆盖默认配置。
     opt = parser.parse_args()
+    try:
+        validate_polyp_model_args(opt, opt.img_size)
+    except ValueError as error:
+        parser.error(str(error))
+    model_name = 'Polyp' + opt.model_variant
     # 调用 validate_polyp_topk，执行当前 train 所需的操作；参数决定处理对象和行为。
     validate_polyp_topk(opt.polyp_topk_enabled, opt.polyp_topk_size, opt.polyp_topk_dice_threshold)
     # 从 pathlib 引入 Path，供本文件的train逻辑调用。
@@ -397,16 +400,21 @@ if __name__ == '__main__':
     from lib.polyp_protocol import PAPER_DATASET, inspect_paper_protocol
     # 从 lib.polyp_splits 引入 check_polyp_splits，供本文件的train逻辑调用。
     from lib.polyp_splits import check_polyp_splits
+    if opt.polyp_protocol is None:
+        opt.polyp_protocol = 'paper' if opt.dataset_name in (None, PAPER_DATASET) else 'internal'
     # 检查条件 opt.polyp_protocol == 'paper'；仅条件成立时进入下方分支，否则继续检查后续分支。
     if opt.polyp_protocol == 'paper':
+        if opt.dataset_name not in (None, PAPER_DATASET):
+            parser.error('Paper training uses the joint Kvasir_ClinicDB pool. Use --polyp_protocol internal for a named dataset.')
         # 设置opt.dataset_name（opt.dataset_name）：计算或取得 PAPER_DATASET，供当前 train 中的后续语句使用。
         opt.dataset_name = PAPER_DATASET
         # 设置opt.paper_root（opt.paper_root）：根据路径组成规则定位文件或目录；避免将公共输入与本次实验输出混淆。
-        opt.paper_root = str(Path(opt.paper_root or DATA_ROOT / 'polyp').expanduser().resolve())
+        opt.paper_root = str(Path(opt.paper_root or os.getenv('PAPER_POLYP_ROOT') or DATA_ROOT / 'polyp').expanduser().resolve())
         # 设置opt.train_path（opt.train_path）：根据路径组成规则定位文件或目录；避免将公共输入与本次实验输出混淆。
-        opt.train_path = str(Path(opt.train_path or Path(opt.paper_root) / 'cascade_polyp_TrainDataset').expanduser().resolve())
+        opt.train_path = str(Path(opt.train_path or os.getenv('PAPER_TRAIN_PATH')
+                                  or Path(opt.paper_root) / 'cascade_polyp_TrainDataset').expanduser().resolve())
         # 检查条件 opt.val_path；仅条件成立时进入下方分支，否则继续检查后续分支。
-        if opt.val_path:
+        if opt.val_path or os.getenv('PAPER_VAL_PATH'):
             # 显式抛出异常 ValueError('Paper protocol uses the full official training pool and five cascade_polyp_TestDataset benchmarks for best s，停止当前无效流程，保留报错信息供排查。
             raise ValueError('Paper protocol uses the full official training pool and five cascade_polyp_TestDataset benchmarks for best selection; use explicit internal mode for independent validation')
         # 设置opt.test_path（opt.test_path）：根据路径组成规则定位文件或目录；避免将公共输入与本次实验输出混淆。
@@ -423,10 +431,10 @@ if __name__ == '__main__':
         print('WARNING: Author protocol reuses test labels for checkpoint selection; results are not independent blind-test estimates.', flush=True)
     # 上述条件不成立时执行此备用分支。
     else:
-        # 设置opt.train_path（opt.train_path）：计算或取得 opt.train_path or str(POLYP_ROOT / opt.dataset_name / 'train')，供当前 train 中的后续语句使用。
-        opt.train_path = opt.train_path or str(POLYP_ROOT / opt.dataset_name / 'train')
-        # 设置opt.val_path（opt.val_path）：计算或取得 opt.val_path or str(POLYP_ROOT / opt.dataset_name / 'val')，供当前 train 中的后续语句使用。
-        opt.val_path = opt.val_path or str(POLYP_ROOT / opt.dataset_name / 'val')
+        opt.dataset_name = opt.dataset_name or 'ColonDB'
+        dataset_root = Path(os.getenv('POLYP_ROOT') or POLYP_ROOT).expanduser() / opt.dataset_name
+        opt.train_path = str(Path(opt.train_path or dataset_root / 'train').expanduser().resolve())
+        opt.val_path = str(Path(opt.val_path or dataset_root / 'val').expanduser().resolve())
         # 检查条件 Path(opt.val_path).resolve().name.lower() not in ('val', 'valid', 'validation')；仅条件成立时进入下方分支，否则继续检查后续分支。
         if Path(opt.val_path).resolve().name.lower() not in ('val', 'valid', 'validation'):
             # 显式抛出异常 ValueError('Require an independent validation directory')，停止当前无效流程，保留报错信息供排查。
@@ -451,12 +459,15 @@ if __name__ == '__main__':
     torch.cuda.manual_seed_all(opt.seed)
     # 从 lib.experiment_paths 引入 reserve, record，供本文件的train逻辑调用。
     from lib.experiment_paths import reserve, record
-    # 设置opt.train_save（opt.train_save）：根据路径组成规则定位文件或目录；避免将公共输入与本次实验输出混淆。
-    opt.train_save = os.path.join(reserve('Polyp', opt.dataset_name, 'PVT-CASCADE', opt.img_size, opt.batchsize, opt.epoch, opt.lr, opt.seed, opt.train_save, encoder='pvt_v2_b2', optimizer=opt.optimizer), '')
-    # 从 lib.project_paths 引入 PVT_WEIGHT，供本文件的train逻辑调用。
-    from lib.project_paths import PVT_WEIGHT
-    # 调用 record，执行当前 train 所需的操作；参数决定处理对象和行为。
-    record(opt.train_save, opt, family='polyp', pretrained=opt.pretrained_weight or PVT_WEIGHT)
+    is_trans = opt.model_variant == TRANS_VARIANT
+    opt.train_save = os.path.join(
+        reserve('Polyp', opt.dataset_name, opt.model_variant, opt.img_size, opt.batchsize,
+                opt.epoch, opt.lr, opt.seed, opt.train_save,
+                encoder=opt.vit_name if is_trans else 'pvt_v2_b2', optimizer=opt.optimizer,
+                n_skip=opt.n_skip if is_trans else None,
+                patch_size=opt.vit_patches_size if is_trans else None), '')
+    pretrained_path = polyp_pretrained_path(opt)
+    record(opt.train_save, opt, family='polyp', pretrained=pretrained_path)
     # 输出当前步骤的配置、指标或诊断信息，便于通过训练/测试日志追踪执行状态。
     print('RUN_OUTPUT:', opt.train_save, flush=True)
     # 调用 logging.basicConfig，执行当前 train 所需的操作；参数决定处理对象和行为。
@@ -468,12 +479,7 @@ if __name__ == '__main__':
     # 文件与nohup日志同步记录，不再对同一指标额外print。
     logging.getLogger().addHandler(logging.StreamHandler(sys.stdout))
 
-    # ---- build models ----
-    #torch.cuda.set_device(2)  # set your gpu device
-    # 设置分割网络（model）：计算或取得 PVT_CASCADE(pretrained_path=opt.pretrained_weight)，供当前 train 中的后续语句使用。
-    model = PVT_CASCADE(pretrained_path=opt.pretrained_weight)
-    # 调用 model.cuda，执行当前 train 所需的操作；参数决定处理对象和行为。
-    model.cuda()
+    model = build_polyp_model(opt, opt.img_size, pretrained_path).cuda()
     
     # 设置历史最高筛选指标（best）：计算或取得 0.0 if opt.polyp_protocol == 'paper' else -1.0，供当前 train 中的后续语句使用。
     best = 0.0 if opt.polyp_protocol == 'paper' else -1.0
@@ -512,8 +518,10 @@ if __name__ == '__main__':
     # 调用 record_model_runtime，执行当前 train 所需的操作；参数决定处理对象和行为。
     record_model_runtime(opt.train_save, model, optimizer=optimizer, loaders={'train': train_loader},
                          # 设置details（details）：初始化容器，随后按需要填充数据或记录。
-                         details={'selection_split': opt.selection_split, 'checkpoint_policy': opt.checkpoint_policy, 'training_scales': [0.75, 1.0, 1.25],
-                                  'model_variant': 'PVT-CASCADE'})
+                         details={'selection_split': opt.selection_split,
+                                  'checkpoint_policy': opt.checkpoint_policy,
+                                  'training_scales': polyp_training_scales(opt.model_variant),
+                                  'model_variant': opt.model_variant})
 
     # 输出当前步骤的配置、指标或诊断信息，便于通过训练/测试日志追踪执行状态。
     print("#" * 20, "Start Training", "#" * 20)

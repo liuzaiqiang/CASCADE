@@ -62,8 +62,10 @@ def checkpoint_from_run(receipt, family):
         if config.get("polyp_protocol") == "paper" and config.get("checkpoint_policy") != "author_test_soft_dice":
             # 显式抛出异常 ValueError("Historical non-author paper policy; retrain before author-protocol queue test")，停止当前无效流程，保留报错信息供排查。
             raise ValueError("Historical non-author paper policy; retrain before author-protocol queue test")
-        # 设置name（name）：计算或取得 "PolypPVT-CASCADE.pth"，供当前 checkpoint_from_run 中的后续语句使用。
-        name = "PolypPVT-CASCADE.pth"
+        variant = config.get("model_variant", "PVT-CASCADE")
+        if variant not in ("PVT-CASCADE", "TransCASCADE"):
+            raise ValueError("Unsupported Polyp model_variant: " + str(variant))
+        name = "Polyp" + variant + ".pth"
     # 上述条件不成立时执行此备用分支。
     else:
         # 设置name（name）：计算或取得 "best.pth"，供当前 checkpoint_from_run 中的后续语句使用。

@@ -2,7 +2,7 @@
 # CASCADE 多种子串行训练/测试调度器。参考EMCAD run_seed_queue.sh的真实进程等待及失败策略。
 # 调用现有单次训练入口，不改模型、损失、数据划分、评价或权重选择机制。
 # 用法：bash sh/run_seed_queue.sh synapse 2222 3407 5678
-#       DATASET_NAME=ColonDB CUDA_DEVICE=1 bash sh/run_seed_queue.sh polyp 2222 3407
+#       DATASET_NAME=ColonDB MODEL_VARIANT=TransCASCADE CUDA_DEVICE=1 bash sh/run_seed_queue.sh polyp 2222 3407
 #       bash sh/run_seed_queue.sh acdc 2222 3407
 # 默认整条队列nohup后台执行；每个seed使用独立训练日志、配置和权重目录。
 set -euo pipefail
@@ -30,12 +30,12 @@ export CONTINUE_ON_ERROR="${CONTINUE_ON_ERROR:-0}"
 # export POLYP_TOPK_ENABLED=1
 # export POLYP_TOPK_SIZE=6
 # export POLYP_TOPK_DICE_THRESHOLD=0.0
-# export POLYP_PROTOCOL=paper
-# export DATASET_NAME=all
+# export POLYP_PROTOCOL=internal
+# export DATASET_NAME=ColonDB
 # export CHECKPOINT_MAP="/absolute/path/to/seed_checkpoint.tsv"
 #210
-export CONDA_BASE="${CONDA_BASE:-/home/lzq/lzqEnvs/miniconda3}"
-export CONDA_ENV_PREFIX="${CONDA_ENV_PREFIX:-/home/lzq/lzqEnvs/miniconda3/envs/cascade}"
+export CONDA_BASE="${CONDA_BASE-/home/lzq/lzqEnvs/miniconda3}"
+export CONDA_ENV_PREFIX="${CONDA_ENV_PREFIX-/home/lzq/lzqEnvs/miniconda3/envs/cascade}"
 
 
 # export DATA_ROOT="/absolute/path/to/data"

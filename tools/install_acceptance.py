@@ -88,8 +88,17 @@ def check_versions():
 
 # 定义 check_model 函数；形参决定调用者传入的数据、配置及可选行为，函数体负责完成该步骤。
 def check_model(variant, task, classes, size, channels):
+    if task == "Polyp":
+        import argparse
+
+        from lib.polyp_model import add_polyp_model_args, build_polyp_model
+
+        parser = argparse.ArgumentParser()
+        add_polyp_model_args(parser)
+        options = parser.parse_args(["--model_variant", variant])
+        model = build_polyp_model(options, size).cuda()
     # 检查条件 variant == "TransCASCADE"；仅条件成立时进入下方分支，否则继续检查后续分支。
-    if variant == "TransCASCADE":
+    elif variant == "TransCASCADE":
         # 设置cfg（cfg）：计算或取得 get_r50_b16_config()，供当前 check_model 中的后续语句使用。
         cfg = get_r50_b16_config()
         # 设置cfg.n_classes（cfg.n_classes）：计算或取得 classes，供当前 check_model 中的后续语句使用。
@@ -204,8 +213,7 @@ def main():
         check_model(variant, "Synapse", 9, 224, 1)
         # 调用 check_model，执行当前 main 所需的操作；参数决定处理对象和行为。
         check_model(variant, "ACDC", 4, 224, 1)
-    # 调用 check_model，执行当前 main 所需的操作；参数决定处理对象和行为。
-    check_model("PVT-CASCADE", "Polyp", 1, 352, 3)
+        check_model(variant, "Polyp", 1, 352, 3)
     # 输出当前步骤的配置、指标或诊断信息，便于通过训练/测试日志追踪执行状态。
     print("CASCADE INSTALL MODEL ACCEPTANCE PASS (synthetic only)", flush=True)
 

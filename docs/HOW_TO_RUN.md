@@ -89,7 +89,7 @@ DATASET_NAME=ColonDB QUEUE_MODE=train-test bash sh/run_seed_queue.sh polyp 2222 
 # 纯测试：每行seed<TAB>绝对权重路径（无表头，支持#注释），必须与config.json中的seed一致
 QUEUE_MODE=test CHECKPOINT_MAP=/absolute/checkpoints.tsv bash sh/run_seed_queue.sh synapse 2222 3407
 ```
-train-test按当前训练日志唯一RUN_OUTPUT和config.json定位权重：Synapse Top-N开启时取现存manifest第一名，关闭时best.pth；ACDC best.pth；Polyp PolypPVT-CASCADE.pth。没有候选或权重缺失直接失败，不扫描其他实验、不重新按测试结果排名、不回退到last。测试参数从训练配置恢复，Polyp按已有标准数据目录和独立输出位置执行。冒烟模式不能进入正式测试队列。测试阶段仍复用现有start_test入口、Conda/CUDA预检、nohup、独立PID/log和真实wait。队列状态记录TRAIN_STARTED/TRAIN_EXIT/TEST_STARTED/TEST_EXIT及整个seed状态，训练失败不测试；测试失败按CONTINUE_ON_ERROR处理。单次启动没有固定sleep；启动前同步预检仍需实际耗时。
+`train-test` 根据当前训练日志中的 `RUN_OUTPUT` 和 `config.json` 定位权重。Synapse 使用现存 Top-N 第一名或训练摘要中的最佳权重，ACDC 使用 `best.pth`，Polyp 使用对应变体的 `PolypPVT-CASCADE.pth` 或 `PolypTransCASCADE.pth`。缺少最佳权重时该项退出并报告错误。队列测试沿用单次测试入口的配置恢复和数据预检。队列会等待测试退出后再启动下一颗种子。
 
 重复种子示例：`bash sh/run_seed_queue.sh synapse 2222 2222 3407 2222`；也支持 `QUEUE_MODE=train-test` 和 `QUEUE_MODE=test`。不去重、不改种子值、不继承前一次训练权重。相同种子重复运行属于同种子复测，并非不同随机种子统计。
 
@@ -151,8 +151,75 @@ POLYP_PROTOCOL=internal DATASET_NAME=ColonDB CHECKPOINT=/actual/run/PolypPVT-CAS
 Polyp作者预处理包：https://drive.google.com/file/d/1pFxb9NbM8mj_rlSawTlcXG1OdVGAbRQC/view 。默认data/polyp/cascade_polyp_TrainDataset与cascade_polyp_TestDataset/{CVC-300,CVC-ClinicDB,Kvasir,CVC-ColonDB,ETIS-LaribPolypDB}，每个均含images/masks；PAPER_POLYP_ROOT可覆盖根目录。两种已公开计数1448/800（ClinicDB 64）或1450/798（ClinicDB 62）均可，必须使用作者数据包实际划分，不自行凑数。训练计数写入config.json，五集最终测试复用。同一作者后续G-CASCADE补充材料：https://openaccess.thecvf.com/content/WACV2024/supplemental/Rahman_G-CASCADE_Efficient_Cascaded_WACV_2024_supplemental.pdf 。原作者Soft Dice选权重涉及测试集复用，代码日志明确提示。真实GPU验收未运行。
 
 
-### CASCADE 专用 Polyp 内部划分目录
-`POLYP_PROTOCOL=internal` 默认读取项目根上四级的 `data/polyp/cascade_polyp_target/<DATASET_NAME>/{train,val,test}/{images,masks}`。不再默认读取其他模型共享的 `data/polyp/target`；`POLYP_ROOT` 仍支持显式覆盖。作者默认 paper 协议现读取 `data/polyp/cascade_polyp_TrainDataset` 和 `data/polyp/cascade_polyp_TestDataset`；下载官方数据包后，将原始两个目录重命名或复制为上述专用目录，内部结构保持不变。请在服务器上准备 CASCADE 专用划分，不要直接移动其他模型仍在使用的数据目录。
+### ColonDB 训练
+
+`DATASET_NAME=ColonDB` 会选择 `internal`，读取 `POLYP_ROOT/ColonDB/{train,val,test}/{images,masks}`。`POLYP_ROOT` 默认是项目根上四级的 `data/polyp/cascade_polyp_target`。两个模型共用 RGB 输入、二值掩膜、四头结构损失和验证集 Soft Dice 选权重。独立测试读取 `test`。
+
+```bash
+DATASET_NAME=ColonDB MODEL_VARIANT=PVT-CASCADE bash sh/start_train_polyp.sh
+DATASET_NAME=ColonDB MODEL_VARIANT=TransCASCADE bash sh/start_train_polyp.sh
+```
+
+PVT-CASCADE 使用 PVTv2-B2 `.pth` 预训练和原有的 `0.75 / 1.0 / 1.25` 三尺度训练。TransCASCADE 使用 `R50+ViT-B_16.npz` 预训练，训练、验证和测试均使用指定的 `IMG_SIZE`，以匹配构造时的位置编码网格。`PRETRAINED_WEIGHT` 可为两个变体分别指定预训练文件。默认输入边长均为 352。直接运行 Python 时可以用 `--model_variant`、`--dataset_name`、`--img_size`、`--batch_size`、`--max_epochs`、`--base_lr` 和 `--seed`。
+
+省略数据集和协议时，Polyp 启动器继续使用作者的 `paper` 联合训练。用 `DATASET_NAME=ColonDB` 启动新实验时，`internal` 结果对应 ColonDB 内部分割对照实验。
+
+### 多种子训练和单权重测试命令
+
+在项目根目录运行。先设置服务器上的 Conda、数据和预训练目录。每条训练命令选定一个模型，依次完成列出的种子。把 `MODEL` 改为 `PVT-CASCADE` 即可运行另一变体。
+
+```bash
+export CONDA_BASE=/path/to/miniconda3
+export CONDA_ENV_PREFIX="$CONDA_BASE/envs/cascade"
+export DATA_ROOT=/path/to/data
+export PRETRAINED_ROOT=/path/to/pretrained_pth
+export CUDA_DEVICE=0
+MODEL=TransCASCADE
+
+MODEL_VARIANT="$MODEL" IMG_SIZE=224 BATCH_SIZE=24 MAX_EPOCHS=150 BASE_LR=0.0001 \
+  NUM_WORKERS=8 SYNAPSE_TOPK_ENABLED=1 SYNAPSE_TOPK_SIZE=5 SYNAPSE_TOPK_DICE_THRESHOLD=80 \
+  SAVE_LAST=1 bash sh/run_seed_queue.sh synapse 2222 3407 5678
+
+MODEL_VARIANT="$MODEL" IMG_SIZE=224 BATCH_SIZE=12 MAX_EPOCHS=150 BASE_LR=0.0001 \
+  ACDC_TOPK_ENABLED=1 ACDC_TOPK_SIZE=6 ACDC_TOPK_DICE_THRESHOLD=90 \
+  SAVE_LAST=1 bash sh/run_seed_queue.sh acdc 2222 3407 5678
+
+MODEL_VARIANT="$MODEL" DATASET_NAME=ColonDB POLYP_PROTOCOL=internal \
+  POLYP_ROOT="$DATA_ROOT/polyp/cascade_polyp_target" IMG_SIZE=352 BATCH_SIZE=16 \
+  MAX_EPOCHS=100 BASE_LR=0.0001 NUM_WORKERS=4 POLYP_TOPK_ENABLED=1 \
+  POLYP_TOPK_SIZE=6 POLYP_TOPK_DICE_THRESHOLD=0 SAVE_LAST=1 \
+  bash sh/run_seed_queue.sh polyp 2222 3407 5678
+
+MODEL_VARIANT="$MODEL" POLYP_PROTOCOL=paper PAPER_POLYP_ROOT="$DATA_ROOT/polyp" \
+  IMG_SIZE=352 BATCH_SIZE=16 MAX_EPOCHS=100 BASE_LR=0.0001 NUM_WORKERS=4 \
+  bash sh/run_seed_queue.sh polyp 2222 3407 5678
+```
+
+训练可另设 `PRETRAINED_WEIGHT`、`RUN_PURPOSE`、`QUEUE_MODE=train-test` 和 `CONTINUE_ON_ERROR=1`。有标准 `train/val/test` 划分的其他息肉数据集可替换第三条命令的 `DATASET_NAME`。已激活正确环境时，可对相应命令显式传入 `CONDA_BASE= CONDA_ENV_PREFIX=`。
+
+单权重测试会从 `.pth` 同级的 `config.json` 恢复配置。下列 `IMG_SIZE`、`MODEL_VARIANT`、`SEED` 和数据协议的显式值需要与训练相符。`OUTPUT_DIR` 可指定一个尚不存在的同级结果目录名。`TEST_CHECK_ONLY=1` 可先检查命令、配置和数据路径。
+
+```bash
+CHECKPOINT=/path/to/synapse/run/epoch_150_dice_82.00_hd95_18.00.pth MODEL_VARIANT="$MODEL" \
+  IMG_SIZE=224 SEED=2222 OUTPUT_DIR=test_manual SAVE_PNG=1 TEST_NUM_WORKERS=0 \
+  bash sh/start_test_synapse.sh
+
+CHECKPOINT=/path/to/acdc/run/best.pth MODEL_VARIANT="$MODEL" \
+  IMG_SIZE=224 SEED=2222 OUTPUT_DIR=test_manual \
+  bash sh/start_test_acdc.sh
+
+CHECKPOINT="/path/to/colondb/run/Polyp${MODEL}.pth" MODEL_VARIANT="$MODEL" \
+  IMG_SIZE=352 SEED=2222 POLYP_PROTOCOL=internal DATASET_NAME=ColonDB \
+  POLYP_ROOT="$DATA_ROOT/polyp/cascade_polyp_target" OUTPUT_DIR=test_manual \
+  bash sh/start_test_polyp.sh
+
+CHECKPOINT="/path/to/paper/run/Polyp${MODEL}.pth" MODEL_VARIANT="$MODEL" \
+  IMG_SIZE=352 SEED=2222 POLYP_PROTOCOL=paper DATASET_NAME=all \
+  PAPER_POLYP_ROOT="$DATA_ROOT/polyp" OUTPUT_DIR=test_manual \
+  bash sh/start_test_polyp.sh
+```
+
+测试还可通过 `VIT_NAME`、`N_SKIP`、`VIT_PATCHES_SIZE` 校验 TransCASCADE 参数。Synapse、ACDC 可显式校验 `VOLUME_PATH` 和 `LIST_DIR`，ACDC 也可校验 `ROOT_DIR` 和 `Z_SPACING`。作者 Polyp 协议的 `DATASET_NAME` 可设为 `ColonDB` 等单个测试集。
 
 ## Polyp Top-N与ACDC低于原作者门槛时的Best保存
 - Polyp训练脚本顶部可配置 `POLYP_TOPK_ENABLED=1`、`POLYP_TOPK_SIZE=6`、`POLYP_TOPK_DICE_THRESHOLD=0.0`。门槛单位为百分数，达到门槛且榜单未满或严格超过末位才入榜；同分早轮优先。只按现有加权Soft Dice排名，Loss仅记录，不新增推理。

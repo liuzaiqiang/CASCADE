@@ -4,6 +4,7 @@ import os
 import sys
 from pathlib import Path
 
+from lib.polyp_model import POLYP_VARIANTS, PVT_VARIANT, TRANS_VARIANT
 from lib.test_preflight import validate_checkpoint_file
 
 
@@ -85,19 +86,20 @@ def parse_test_args(parser, family, argv=None, environ=None):
                 if hasattr(args, key) and key in cfg:
                     setattr(args, key, cfg[key])
         elif family == 'polyp':
-            if env.get('MODEL_VARIANT') not in (None, '', 'PVT-CASCADE'):
-                raise ValueError('Polyp supports PVT-CASCADE only')
-            if cfg.get('model_variant', 'PVT-CASCADE') != 'PVT-CASCADE':
-                raise ValueError('Checkpoint is not PVT-CASCADE')
+            variant = cfg.get('model_variant', PVT_VARIANT)
+            if variant not in POLYP_VARIANTS:
+                raise ValueError('Unsupported checkpoint model_variant: ' + str(variant))
+            restore('model_variant', variant, 'MODEL_VARIANT')
+            if variant == TRANS_VARIANT:
+                restore('vit_name', require('vit_name'), 'VIT_NAME')
+                restore('n_skip', require('n_skip'), 'N_SKIP', int)
+                restore('vit_patches_size', require('vit_patches_size'), 'VIT_PATCHES_SIZE', int)
             restore('testsize', require('img_size'), 'IMG_SIZE', int)
             protocol = cfg.get('polyp_protocol', 'internal')
             if protocol not in ('paper', 'internal'):
                 raise ValueError('Unknown training polyp protocol')
             restore('polyp_protocol', protocol, 'POLYP_PROTOCOL')
-            args.model_variant = 'PVT-CASCADE'
-            args.seed = int(require('seed'))
-            if env.get('SEED') not in (None, '') and int(env['SEED']) != args.seed:
-                raise ValueError('Checkpoint config mismatch: SEED')
+            restore('seed', require('seed'), 'SEED', int)
             train_name = require('dataset_name')
             if protocol == 'paper':
                 if train_name != 'Kvasir_ClinicDB':

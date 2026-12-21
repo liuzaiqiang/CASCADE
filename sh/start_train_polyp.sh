@@ -5,8 +5,10 @@ set -euo pipefail
 # ==================== 常用实验参数（优先修改这里） ====================
 # 物理 GPU 编号；单个任务仅使用一张卡，队列会继承该值。
 export CUDA_DEVICE="${CUDA_DEVICE:-0}"
-# paper 为作者联合训练及五测试集协议；internal 为单数据集独立划分。
-export POLYP_PROTOCOL="${POLYP_PROTOCOL:-paper}"
+# 与 Synapse 使用同一变体选项。默认保留原作者的 PVT-CASCADE。
+export MODEL_VARIANT="${MODEL_VARIANT:-PVT-CASCADE}"
+# DATASET_NAME=ColonDB 默认使用 train/val/test 独立划分；无数据集选项时沿用 paper。
+# export POLYP_PROTOCOL="internal"
 # 随机种子；队列通过外部变量逐次传入，显式设置优先于这里的默认值。
 export SEED="${SEED:-2222}"
 # 网络输入的边长，需与训练配置一致；多器官任务通常使用224，息肉使用352。
@@ -27,8 +29,7 @@ export POLYP_TOPK_SIZE="${POLYP_TOPK_SIZE:-6}"
 export POLYP_TOPK_DICE_THRESHOLD="${POLYP_TOPK_DICE_THRESHOLD:-0.0}"
 # 1额外保存训练末轮last.pth，0关闭；不改变榜单。
 export SAVE_LAST="${SAVE_LAST:-1}"
-# paper训练时DATASET_NAME由启动器固定为Kvasir_ClinicDB；paper测试未设置时为all，internal未设置时为ColonDB。
-# export DATASET_NAME="Kvasir"
+# export DATASET_NAME="ColonDB"
 # 作者协议数据根，默认上四级data/polyp；需包含两个cascade_polyp专用目录。
 # export PAPER_POLYP_ROOT="/absolute/path/to/polyp"
 # 可选：显式覆盖作者联合训练池；paper模式不允许独立val。
@@ -37,10 +38,10 @@ export SAVE_LAST="${SAVE_LAST:-1}"
 # export POLYP_ROOT="/absolute/path/to/cascade_polyp_target"
 
 # ==================== 服务器路径（通常无需修改） ====================
-# 不设置则由统一启动器自动探测Conda；显式双空可沿用当前激活环境。
+# 外部变量可覆盖服务器默认值，显式双空可沿用当前激活环境。
 #210
-export CONDA_BASE="${CONDA_BASE:-/home/lzq/lzqEnvs/miniconda3}"
-export CONDA_ENV_PREFIX="${CONDA_ENV_PREFIX:-/home/lzq/lzqEnvs/miniconda3/envs/cascade}"
+export CONDA_BASE="${CONDA_BASE-/home/lzq/lzqEnvs/miniconda3}"
+export CONDA_ENV_PREFIX="${CONDA_ENV_PREFIX-/home/lzq/lzqEnvs/miniconda3/envs/cascade}"
 
 
 # 公共资产默认相对于项目根向上四级；不同目录布局时才取消注释并配置。

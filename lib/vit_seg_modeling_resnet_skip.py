@@ -1,8 +1,8 @@
 # 导入 math，使后续代码可以访问对应库的接口。
 import math
 
-# 从 os.path 引入 join as pjoin，供本文件的vit_seg_modeling_resnet_skip.py逻辑调用。
-from os.path import join as pjoin
+# ResNet checkpoint keys use forward slashes on every platform.
+from posixpath import join as pjoin
 # 从 collections 引入 OrderedDict，供本文件的vit_seg_modeling_resnet_skip.py逻辑调用。
 from collections import OrderedDict
 

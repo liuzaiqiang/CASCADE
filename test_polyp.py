@@ -13,21 +13,20 @@ from scipy import misc
 # 导入 cv2，使后续代码可以访问对应库的接口。
 import cv2
 
-# 从 lib.networks 引入 PVT_CASCADE，供本文件的test_polyp.py逻辑调用。
-from lib.networks import PVT_CASCADE
+from lib.polyp_model import add_polyp_model_args, build_polyp_model, validate_polyp_model_args
 # 从 utils.dataloader 引入 test_dataset，供本文件的test_polyp.py逻辑调用。
 from utils.dataloader import test_dataset
 
 # 检查条件 __name__ == '__main__'；仅条件成立时进入下方分支，否则继续检查后续分支。
 if __name__ == '__main__':
-    # 设置method_name（method_name）：计算或取得 'PolypPVT-CASCADE'，供当前 test_polyp.py 中的后续语句使用。
-    method_name = 'PolypPVT-CASCADE'
     # 设置命令行参数解析器（parser）：计算或取得 argparse.ArgumentParser()，供当前 test_polyp.py 中的后续语句使用。
     parser = argparse.ArgumentParser()
     # 注册命令行选项 --testsize；类型、默认值及约束由本次调用定义，供训练或测试入口解析。
-    parser.add_argument('--testsize', type=int, default=352, help='testing size')
+    parser.add_argument('--testsize', '--img_size', type=int, default=352, help='testing size')
     # 注册命令行选项 --pth_path；类型、默认值及约束由本次调用定义，供训练或测试入口解析。
-    parser.add_argument('--pth_path', type=str, required=True)
+    parser.add_argument('--pth_path', '--checkpoint', type=str, required=True)
+    add_polyp_model_args(parser)
+    parser.add_argument('--seed', type=int)
     # 注册命令行选项 --dataset_name；类型、默认值及约束由本次调用定义，供训练或测试入口解析。
     parser.add_argument('--dataset_name', default='all')
     # 注册命令行选项 --data_root；类型、默认值及约束由本次调用定义，供训练或测试入口解析。
@@ -44,8 +43,10 @@ if __name__ == '__main__':
     parser.add_argument('--check_only', action='store_true', help='Validate command, checkpoint metadata and data paths without inference')
     from lib.test_config import parse_test_args
     opt = parse_test_args(parser, 'polyp')
-    if opt.testsize <= 0:
-        parser.error('Invalid image size')
+    try:
+        validate_polyp_model_args(opt, opt.testsize)
+    except ValueError as error:
+        parser.error(str(error))
     # 从 lib.experiment_paths 引入 check_checkpoint，供本文件的test_polyp.py逻辑调用。
     from lib.experiment_paths import check_checkpoint
     # 从 pathlib 引入 Path，供本文件的test_polyp.py逻辑调用。
@@ -82,14 +83,13 @@ if __name__ == '__main__':
         if config.get('checkpoint_policy') != 'author_test_soft_dice':
             # 显式抛出异常 ValueError('Historical non-author checkpoint policy; retrain using the author protocol')，停止当前无效流程，保留报错信息供排查。
             raise ValueError('Historical non-author checkpoint policy; retrain using the author protocol')
-        # 检查条件 Path(opt.pth_path).name != 'PolypPVT-CASCADE.pth'；仅条件成立时进入下方分支，否则继续检查后续分支。
-        if Path(opt.pth_path).name != 'PolypPVT-CASCADE.pth':
+        best_name = 'Polyp' + opt.model_variant + '.pth'
+        if Path(opt.pth_path).name != best_name:
             # 从 utils.polyp_candidate_selection 引入 is_archived_candidate，供本文件的test_polyp.py逻辑调用。
             from utils.polyp_candidate_selection import is_archived_candidate
             # 检查条件 not opt.allow_candidate_checkpoint or not is_archived_candidate(opt.pth_path)；仅条件成立时进入下方分支，否则继续检查后续分支。
             if not opt.allow_candidate_checkpoint or not is_archived_candidate(opt.pth_path):
-                # 显式抛出异常 ValueError('Author final test requires PolypPVT-CASCADE.pth; retained Top-N diagnostic needs --allow_candidate_checkpoin，停止当前无效流程，保留报错信息供排查。
-                raise ValueError('Author final test requires PolypPVT-CASCADE.pth; retained Top-N diagnostic needs --allow_candidate_checkpoint')
+                raise ValueError('Paper final test requires {}; retained Top-N diagnostic needs --allow_candidate_checkpoint'.format(best_name))
             # 输出当前步骤的配置、指标或诊断信息，便于通过训练/测试日志追踪执行状态。
             print('DIAGNOSTIC_TOPN_CANDIDATE: not the author-selected global best', flush=True)
     # 上述条件不成立时执行此备用分支。
@@ -99,7 +99,6 @@ if __name__ == '__main__':
     
     #torch.cuda.set_device(0)  # set your gpu device
     
-    # 设置分割网络（model）：计算或取得 PVT_CASCADE(pretrained=False)，供当前 test_polyp.py 中的后续语句使用。
     opt.output_dir = str(test_output_dir(opt.pth_path, 'polyp', opt.output_dir))
     # Validate every selected dataset before GPU allocation, including the internal protocol.
     for dataset in names:
@@ -117,9 +116,7 @@ if __name__ == '__main__':
     record(opt.output_dir, opt, phase='test', family='polyp', checkpoint=opt.pth_path)
     start_diagnostics()
     print('TEST_STAGE model_build_and_cuda', flush=True)
-    model = PVT_CASCADE(pretrained=False)
-    model.cuda()
-    # 调用 model.cuda，执行当前 test_polyp.py 所需的操作；参数决定处理对象和行为。
+    model = build_polyp_model(opt, opt.testsize).cuda()
     
     # 从 lib.file_load_audit 引入 audit_load，供本文件的test_polyp.py逻辑调用。
     from lib.file_load_audit import audit_load

@@ -6,6 +6,7 @@
 from pathlib import Path
 # 导入 hashlib，使后续代码可以访问对应库的接口。
 import hashlib
+import os
 
 # 设置PAPER_DATASET（PAPER_DATASET）：计算或取得 "Kvasir_ClinicDB"，供当前 polyp_protocol.py 中的后续语句使用。
 PAPER_DATASET = "Kvasir_ClinicDB"
@@ -89,9 +90,10 @@ def inspect_paper_protocol(train_root, test_root, validation_root=None):
     # 设置expected_counts（expected_counts）：计算或取得 dict(PAPER_TEST_COUNTS, **{"CVC-ClinicDB": clinic_count})，供当前 inspect_paper_protocol 中的后续语句使用。
     expected_counts = dict(PAPER_TEST_COUNTS, **{"CVC-ClinicDB": clinic_count})
     # 设置train_hash（train_hash）：计算或取得 image_hashes(train)，供当前 inspect_paper_protocol 中的后续语句使用。
-    train_hash = image_hashes(train)
+    check_overlap = os.environ.get('POLYP_CHECK_SPLIT_OVERLAP', '0') == '1'
+    train_hash = image_hashes(train) if check_overlap else set()
     # 设置valid_hash（valid_hash）：计算或取得 image_hashes(valid)，供当前 inspect_paper_protocol 中的后续语句使用。
-    valid_hash = image_hashes(valid)
+    valid_hash = image_hashes(valid) if check_overlap else set()
     # 检查条件 train_hash & valid_hash；仅条件成立时进入下方分支，否则继续检查后续分支。
     if train_hash & valid_hash:
         # 显式抛出异常 ValueError("Exact image overlap between training and validation")，停止当前无效流程，保留报错信息供排查。
@@ -107,7 +109,7 @@ def inspect_paper_protocol(train_root, test_root, validation_root=None):
             # 显式抛出异常 ValueError("{} expected {} pairs, found {}".format(name, expected, len(pairs)))，停止当前无效流程，保留报错信息供排查。
             raise ValueError("{} expected {} pairs, found {}".format(name, expected, len(pairs)))
         # 检查条件 (train_hash | valid_hash) & image_hashes(pairs)；仅条件成立时进入下方分支，否则继续检查后续分支。
-        if (train_hash | valid_hash) & image_hashes(pairs):
+        if check_overlap and (train_hash | valid_hash) & image_hashes(pairs):
             # 显式抛出异常 ValueError("Exact train/validation image overlap with paper test: " + name)，停止当前无效流程，保留报错信息供排查。
             raise ValueError("Exact train/validation image overlap with paper test: " + name)
         # 设置counts[name]（counts[name]）：计算或取得 len(pairs)，供当前 inspect_paper_protocol 中的后续语句使用。

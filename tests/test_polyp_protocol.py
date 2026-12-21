@@ -1,6 +1,7 @@
 """CPU-only regression of path, sample pairing, and paper split counts."""
 # 导入 tempfile，使后续代码可以访问对应库的接口。
 import tempfile
+from unittest.mock import patch
 # 导入 unittest，使后续代码可以访问对应库的接口。
 import unittest
 # 从 pathlib 引入 Path，供本文件的test_polyp_protocol.py逻辑调用。
@@ -46,7 +47,9 @@ class PolypProtocolTests(unittest.TestCase):
                 # 调用 target.write_bytes，执行当前 test_both_documented_profiles 所需的操作；参数决定处理对象和行为。
                 target.write_bytes((train / "images" / "0.jpg").read_bytes())
                 # 进入上下文 self.assertRaisesRegex(ValueError, "overlap")；退出时由上下文管理器负责释放资源或恢复状态。
-                with self.assertRaisesRegex(ValueError, "overlap"):
+                with patch.dict("os.environ", {"POLYP_CHECK_SPLIT_OVERLAP": "0"}):
+                    self.assertEqual(inspect_paper_protocol(train, test), dict(train=n, validation=0, **expected))
+                with patch.dict("os.environ", {"POLYP_CHECK_SPLIT_OVERLAP": "1"}), self.assertRaisesRegex(ValueError, "overlap"):
                     # 调用 inspect_paper_protocol，执行当前 test_both_documented_profiles 所需的操作；参数决定处理对象和行为。
                     inspect_paper_protocol(train, test)
                 # 调用 target.write_bytes，执行当前 test_both_documented_profiles 所需的操作；参数决定处理对象和行为。

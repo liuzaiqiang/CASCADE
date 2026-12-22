@@ -109,7 +109,7 @@ cat model_pth/<实际实验目录>/file_loads.jsonl
 ## 2026-12-04 更新：权重筛选与末轮权重
 以下新增规则覆盖本文前面的旧Top-N、空掩膜和安装说明；仅CASCADE分支，不改变EMCAD。
 
-- `SAVE_LAST=1` 默认保存最终轮次的 `last.pth`，0禁用；它是额外独立权重，不计入Top-N数量。原作者三类入口都保存最终轮次（Polyp原本每轮覆盖last）；当前按用户要求规范文件名。Top-N开启保留最多N个候选，另可有last；ACDC和Polyp另独立维护全局best。ACDC关闭Top-N时仅保存best及可选last；Polyp关闭时恢复作者历史best保存。
+- `SAVE_LAST=1` 保存最终轮次的 `last.pth`，设为 0 可关闭。它独立于 Top-N 和全程最佳权重。ACDC 和 Polyp 在 Top-N 关闭时只保存全程最佳权重及可选的 `last.pth`。
 - 文件名固定两位小数，例如 `epoch_210_dice_84.23_hd95_18.45.pth`，实际排序使用未舍入浮点数据，manifest记录rank_dice、mean_train_loss（仅日志）与实际选择划分。
 - 恢复作者utils/utils.py的空GT特殊口径：预测非空且GT空为Dice=1、HD95=0；预测为空（含两者皆空）为Dice=0、HD95=0。与通用医学评价定义不同，不可将此口径与其他模型的标准定义直接混合比较。历史结果不重算。
 
@@ -128,7 +128,7 @@ SMOKE_TEST=1 MAX_TEST_CASES=1 SAVE_PNG=1 CHECKPOINT=/actual/smoke/run/last.pth b
 ## 当前生效：严格复现作者的默认协议（覆盖此前历史说明）
 - Synapse、ACDC默认TransCASCADE，显式MODEL_VARIANT=PVT-CASCADE可复现论文另一变体；224输入，batch 24/12，150轮，AdamW 1e-4。
 - Synapse原18/12协议，关闭Top-N时按作者Dice >= best覆盖best.pth；用户指定的Top-N仍默认开启、只按Dice排名。ACDC从首个有效验证Dice开始保存best.pth，之后仅严格刷新历史最高值；0.8只记录是否超过原作者参考门槛。
-- Polyp默认paper，使用官方cascade_polyp_TrainDataset全量联合训练，不划独立val；每轮按作者顺序在5个cascade_polyp_TestDataset计算逐图Soft Dice（四位小数），按图像数加权，严格超过历史best（初值0）保存PolypPVT-CASCADE.pth；关闭Top-N时另保存原作者当轮历史best。训练后统一用该best测试5个数据集，计算Hard Dice/IoU。不得将此结果称为独立盲测。
+- Polyp 默认使用 `paper` 联合训练，每轮按作者顺序在五个基准上计算逐图 Soft Dice（四位小数），按图像数加权。分数严格超过历史最优值（初值 0）时覆盖当前模型的全程最佳权重。训练后用同一份权重测试五个数据集，计算 Hard Dice 和 IoU。由于这五个基准也用于选权重，结果属于论文复现协议。
 - 仍可显式POLYP_PROTOCOL=internal进行非论文单数据集独立对照；不得混报两种协议。旧paper固定末轮或独立val的权重不得用于当前作者协议测试，需重训。
 - Loss仅用于训练与日志，不用于选择权重。SAVE_LAST保留用户要求的末轮独立权重；不替代Best。
 - 公共data和pretrained_pth默认从项目根上四级读取，训练/测试日志、权重目录和队列机制保留。
@@ -224,7 +224,7 @@ CHECKPOINT="/path/to/paper/run/Polyp${MODEL}.pth" MODEL_VARIANT="$MODEL" \
 ## Polyp Top-N与ACDC低于原作者门槛时的Best保存
 - Polyp训练脚本顶部可配置 `POLYP_TOPK_ENABLED=1`、`POLYP_TOPK_SIZE=6`、`POLYP_TOPK_DICE_THRESHOLD=0.0`。门槛单位为百分数，达到门槛且榜单未满或严格超过末位才入榜；同分早轮优先。只按现有加权Soft Dice排名，Loss仅记录，不新增推理。
 - 每次入榜在实验权重根保存 `epoch_XXX_dice_XX.XX.pth`，淘汰时从当前榜单移除并删除对应权重，仅保留当前至多N个候选。`polyp_topk_manifest.json`为当前榜单，`polyp_topk_history.jsonl`为所有入榜事件，`polyp_epoch_metrics.jsonl`记录每轮总体与各数据集Soft Dice、图像数、Loss和是否入榜。另保留全局best及可选last。
-- 原作者全局 `PolypPVT-CASCADE.pth` 独立保存，即使Top-N门槛过高导致榜单为空。Top-N开启时不额外保存逐轮历史best副本；关闭时恢复原作者历史best保存逻辑。队列默认始终使用全局best；不得按Hard Dice重新选权重。显式诊断仍在榜单中的Top-N权重时可运行 `CHECKPOINT=/absolute/run/epoch_010_dice_85.00.pth bash sh/start_test_polyp.sh --allow_candidate_checkpoint`，结果不是原作者全局best的报告。
+- 每次刷新最佳 Soft Dice 时，覆盖对应变体的 `PolypPVT-CASCADE.pth` 或 `PolypTransCASCADE.pth`。`POLYP_TOPK_ENABLED=0` 时只保留这份全程最佳权重和 `SAVE_LAST` 控制的可选末轮权重。队列使用全程最佳权重。显式诊断仍在榜单中的 Top-N 权重时，可运行 `CHECKPOINT=/absolute/run/epoch_010_dice_85.00.pth bash sh/start_test_polyp.sh --allow_candidate_checkpoint`。
 - ACDC首次有效验证即保存best，后续严格超过才覆盖；0.8仅日志参考，不阻止低于门槛的最优权重保存。仍不在训练中读取测试集，SAVE_LAST独立。
 
 ## ACDC独立Top-N与全局Best兜底

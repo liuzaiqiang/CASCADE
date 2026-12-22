@@ -266,11 +266,6 @@ def train(train_loader, model, optimizer, epoch, test_path, model_name):
             best = max(best, meandice)
             # 将当前模型参数写入指定权重文件；保存位置及覆盖策略由此处参数决定，便于后续严格加载。
             atomic_checkpoint(lambda path: torch.save(model.state_dict(), path), os.path.join(save_path, model_name + '.pth'))
-            # Top-N开启时不再额外保存历史best副本，避免绕过榜单容量。
-            # 检查条件 polyp_topn is None；仅条件成立时进入下方分支，否则继续检查后续分支。
-            if polyp_topn is None:
-                # 将当前模型参数写入指定权重文件；保存位置及覆盖策略由此处参数决定，便于后续严格加载。
-                torch.save(model.state_dict(), save_path +str(epoch)+ '' + model_name + '-best.pth')
         # Top-N仅额外记录训练轨迹；不影响原作者全局best及最终测试，不重复推理。
         # 检查条件 polyp_topn is not None；仅条件成立时进入下方分支，否则继续检查后续分支。
         if polyp_topn is not None:
